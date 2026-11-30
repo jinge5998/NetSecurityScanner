@@ -256,10 +256,10 @@ namespace NetSecurityScanner.Services
         #region 核心功能：同步
 
         /// <summary>
-        /// 执行同步操作
-        /// 1) 尝试调用 CNCERT 真实 API
-        /// 2) 失败时如启用备用则回退 NVD
-        /// 3) 都失败时使用内置数据
+        /// 执行同步操作（公开数据源优先，无需 API Key）
+        /// 1) NVD 公开 API（近30天，免费无需 Key）
+        /// 2) 如配置了 API Key 则尝试 CNCERT 官方 API
+        /// 3) 都失败时使用内置数据兜底
         /// </summary>
         public async Task<bool> SyncAsync(CancellationToken cancellationToken = default)
         {
@@ -268,14 +268,18 @@ namespace NetSecurityScanner.Services
 
             try
             {
-                // 1) 真实 API
-                synced = await FetchFromCncertApiAsync(cancellationToken);
-
-                // 2) 备用 NVD
-                if ((synced == null || synced.Count == 0) && Settings.EnableFallbackToNvd)
+                // 1) 公开数据源 NVD（优先，无需 API Key）
+                if (Settings.EnableFallbackToNvd)
                 {
-                    LogInfo("CNCERT API 不可用，回退到 NVD 数据源...");
+                    LogInfo("从公开数据源 NVD 拉取...");
                     synced = await FetchFromNvdAsync(cancellationToken);
+                }
+
+                // 2) 官方 API（仅在配置了 API Key 时尝试）
+                if ((synced == null || synced.Count == 0) && !string.IsNullOrWhiteSpace(Settings.ApiKey))
+                {
+                    LogInfo("NVD 不可用，尝试 CNCERT 官方 API...");
+                    synced = await FetchFromCncertApiAsync(cancellationToken);
                 }
             }
             catch (Exception ex)

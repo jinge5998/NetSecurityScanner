@@ -223,7 +223,8 @@ namespace NetSecurityScanner.Services
         #region 核心功能：同步
 
         /// <summary>
-        /// 执行同步操作（当前版本使用内置数据写入缓存）
+        /// 执行同步操作（公开数据源 + 内置数据合并，无需 API Key）
+        /// 公开源：NVD CVE API 2.0（近30天），拉取失败时使用内置数据兜底
         /// </summary>
         /// <param name="cancellationToken">取消令牌</param>
         /// <returns>同步是否成功</returns>
@@ -233,25 +234,51 @@ namespace NetSecurityScanner.Services
             {
                 LogInfo("开始CNNVD漏洞库同步...");
 
-                // 获取内置漏洞数据
+                // 获取内置漏洞数据（兜底基础）
                 var builtinData = GetBuiltinVulnerabilities();
+                var merged = new List<CnnvdVulnerability>(builtinData);
+
+                // 拉取公开漏洞数据（NVD 公开 API，无需 Key），失败时保留内置数据
+                try
+                {
+                    var publicData = await FetchFromPublicSourceAsync(cancellationToken);
+                    if (publicData != null && publicData.Count > 0)
+                    {
+                        // 按 CVE 编号去重：内置数据优先，公开数据补充新增条目
+                        var seenCves = new HashSet<string>(builtinData
+                            .Where(v => !string.IsNullOrEmpty(v.CveId))
+                            .Select(v => v.CveId), StringComparer.OrdinalIgnoreCase);
+                        foreach (var v in publicData)
+                        {
+                            if (!string.IsNullOrEmpty(v.CveId) && seenCves.Add(v.CveId))
+                            {
+                                merged.Add(v);
+                            }
+                        }
+                        LogInfo($"公开数据源新增 {merged.Count - builtinData.Count} 个漏洞");
+                    }
+                }
+                catch (Exception pubEx)
+                {
+                    LogWarn($"公开数据源拉取失败，使用内置数据兜底: {pubEx.Message}");
+                }
 
                 // 写入缓存
-                await SaveToCacheAsync(builtinData, cancellationToken);
+                await SaveToCacheAsync(merged, cancellationToken);
 
                 lock (_dataLock)
                 {
-                    _vulnerabilities = builtinData;
+                    _vulnerabilities = merged;
                     _lastSyncTime = DateTime.Now;
                     _isInitialized = true;
                 }
 
-                LogInfo($"CNNVD漏洞库同步完成: 共 {builtinData.Count} 个漏洞");
+                LogInfo($"CNNVD漏洞库同步完成: 共 {merged.Count} 个漏洞（内置 {builtinData.Count}）");
 
                 // 自动写入本地 JSON 漏洞库
                 try
                 {
-                    var entries = LocalVulnerabilityConverter.FromCnnvdList(builtinData);
+                    var entries = LocalVulnerabilityConverter.FromCnnvdList(merged);
                     if (entries.Count > 0)
                     {
                         var result = await LocalVulnerabilityLibrary.Instance.SaveAsync(entries, "CNNVD", cancellationToken);
@@ -286,6 +313,195 @@ namespace NetSecurityScanner.Services
         {
             try { System.Diagnostics.Debug.WriteLine($"[CnnvdSyncService][WARN] {DateTime.Now:HH:mm:ss} {message}"); } catch { }
         }
+
+        #region 公开数据源拉取
+
+        /// <summary>
+        /// 共享 HttpClient（静态，避免频繁创建连接）
+        /// </summary>
+        private static readonly HttpClient _publicHttpClient = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5,
+            UseCookies = false
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+
+        /// <summary>
+        /// 从公开漏洞数据源拉取数据（无需 API Key）
+        /// 主源：NVD CVE API 2.0（近30天公开漏洞，公开免费）
+        /// </summary>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <returns>转换后的 CNNVD 漏洞列表；失败返回 null</returns>
+        private async Task<List<CnnvdVulnerability>> FetchFromPublicSourceAsync(CancellationToken cancellationToken)
+        {
+            var result = new List<CnnvdVulnerability>();
+            try
+            {
+                var timeout = Settings.RequestTimeoutSeconds > 0 ? Settings.RequestTimeoutSeconds : 30;
+                var endDate = DateTime.UtcNow;
+                var startDate = endDate.AddDays(-30);
+                var apiUrl = $"https://services.nvd.nist.gov/rest/json/cves/2.0?pubStartDate={startDate:yyyy-MM-ddTHH:mm:ss.fffZ}&pubEndDate={endDate:yyyy-MM-ddTHH:mm:ss.fffZ}&resultsPerPage=200";
+                LogInfo($"从公开数据源(NVD)拉取: {apiUrl}");
+
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(timeout));
+
+                _publicHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("NetSecurityScanner/1.0 (CNNVD-Client)");
+                var response = await _publicHttpClient.GetAsync(apiUrl, cts.Token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    LogWarn($"公开数据源返回非成功状态: {(int)response.StatusCode} {response.ReasonPhrase}");
+                    return null;
+                }
+
+                var json = await response.Content.ReadAsStringAsync(cts.Token);
+                if (string.IsNullOrWhiteSpace(json))
+                {
+                    LogWarn("公开数据源返回空内容");
+                    return null;
+                }
+
+                using var doc = JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty("vulnerabilities", out var vulns))
+                {
+                    LogWarn("公开数据源响应缺少 vulnerabilities 字段");
+                    return null;
+                }
+
+                foreach (var entry in vulns.EnumerateArray())
+                {
+                    try
+                    {
+                        var vuln = ParseNvdCveElement(entry);
+                        if (vuln != null) result.Add(vuln);
+                    }
+                    catch (Exception itemEx)
+                    {
+                        LogWarn($"解析单条NVD条目失败: {itemEx.Message}");
+                    }
+                }
+
+                LogInfo($"公开数据源(NVD)拉取到 {result.Count} 个漏洞");
+                return result;
+            }
+            catch (TaskCanceledException)
+            {
+                LogWarn("公开数据源请求超时");
+                return null;
+            }
+            catch (HttpRequestException hex)
+            {
+                LogWarn($"公开数据源网络错误: {hex.Message}");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"公开数据源拉取异常: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 解析 NVD CVE API 2.0 单条数据为 CNNVD 漏洞对象
+        /// </summary>
+        private CnnvdVulnerability ParseNvdCveElement(JsonElement entry)
+        {
+            if (!entry.TryGetProperty("cve", out var cve)) return null;
+
+            var cveId = cve.TryGetProperty("id", out var idProp) ? (idProp.GetString() ?? string.Empty) : string.Empty;
+            if (string.IsNullOrEmpty(cveId)) return null;
+
+            // 描述：优先中文，否则英文
+            string desc = string.Empty;
+            if (cve.TryGetProperty("descriptions", out var descs) && descs.GetArrayLength() > 0)
+            {
+                foreach (var d in descs.EnumerateArray())
+                {
+                    var lang = d.TryGetProperty("lang", out var langProp) ? langProp.GetString() : null;
+                    var value = d.TryGetProperty("value", out var valProp) ? (valProp.GetString() ?? string.Empty) : string.Empty;
+                    if (lang == "zh") { desc = value; break; }
+                    if (lang == "en" && string.IsNullOrEmpty(desc)) desc = value;
+                }
+            }
+
+            // CVSS 评分：优先 v3.1，其次 v3.0，最后 v2
+            double score = 0;
+            string attackVector = "Network";
+            if (cve.TryGetProperty("metrics", out var metrics))
+            {
+                if (metrics.TryGetProperty("cvssMetricV31", out var m31) && m31.GetArrayLength() > 0)
+                    score = GetCvssBaseScore(m31[0]);
+                else if (metrics.TryGetProperty("cvssMetricV30", out var m30) && m30.GetArrayLength() > 0)
+                    score = GetCvssBaseScore(m30[0]);
+                else if (metrics.TryGetProperty("cvssMetricV2", out var m2) && m2.GetArrayLength() > 0)
+                    score = GetCvssBaseScore(m2[0]);
+            }
+            if (cve.TryGetProperty("containers", out var containers) &&
+                containers.TryGetProperty("cna", out var cna) &&
+                cna.TryGetProperty("affected", out var affected) && affected.GetArrayLength() > 0)
+            {
+                var first = affected[0];
+                if (first.TryGetProperty("vendor", out var vendor))
+                    attackVector = vendor.GetString() ?? "Network"; // 复用字段保存厂商信息
+            }
+
+            // 发布日期
+            DateTime published = DateTime.UtcNow;
+            if (cve.TryGetProperty("published", out var pub) && DateTime.TryParse(pub.GetString(), out var pd))
+                published = pd;
+
+            // 参考链接
+            string refUrl = $"https://nvd.nist.gov/vuln/detail/{cveId}";
+            if (cve.TryGetProperty("references", out var refs) && refs.GetArrayLength() > 0)
+            {
+                var firstRef = refs[0];
+                if (firstRef.TryGetProperty("url", out var urlProp))
+                {
+                    var u = urlProp.GetString();
+                    if (!string.IsNullOrEmpty(u)) refUrl = u;
+                }
+            }
+
+            return new CnnvdVulnerability
+            {
+                CveId = cveId,
+                CnnvdId = string.Empty, // NVD 公开数据不含 CNNVD 编号
+                Title = desc.Length > 80 ? desc.Substring(0, 77) + "..." : (string.IsNullOrEmpty(desc) ? cveId : desc),
+                CvssScore = score,
+                RiskLevel = score >= 9.0 ? "超危" : score >= 7.0 ? "高危" : score >= 4.0 ? "中危" : "低危",
+                AttackVector = attackVector,
+                AffectedComponent = string.Empty,
+                Platform = "通用",
+                Description = desc,
+                Remediation = string.Empty,
+                ReferenceUrl = refUrl,
+                PublishedDate = published,
+                Tags = new List<string> { "NVD-公开源" }
+            };
+        }
+
+        /// <summary>
+        /// 从 CVSS metric 节点提取 baseScore
+        /// </summary>
+        private double GetCvssBaseScore(JsonElement metric)
+        {
+            try
+            {
+                if (metric.TryGetProperty("cvssData", out var data) &&
+                    data.TryGetProperty("baseScore", out var scoreEl) &&
+                    scoreEl.ValueKind == JsonValueKind.Number)
+                {
+                    return scoreEl.GetDouble();
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        #endregion
 
         /// <summary>
         /// 检查缓存是否过期（超过7天）

@@ -221,6 +221,9 @@ namespace NetSecurityScanner
                 // 初始化 AI 风险评估仪表盘为空状态
                 ShowAiRiskEmptyState();
 
+                // 启动漏洞库联网自动更新（后台静默执行，过期才更新，不阻塞UI）
+                ScheduleAutoVulnDbUpdate();
+
                 Log("MainWindow_Loaded事件处理完成");
             }
             catch (Exception ex)
@@ -234,6 +237,57 @@ namespace NetSecurityScanner
                 }
                 MessageBox.Show($"窗口加载失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        // 漏洞库自动更新：防止重复触发
+        private bool _autoVulnDbUpdateStarted;
+
+        /// <summary>
+        /// 启动漏洞库联网自动更新（后台静默）。
+        /// 程序启动后延迟5秒检查漏洞库是否过期（默认7天），过期则自动联网更新
+        /// （静态库 + NVD公开源 + CNCERT + CNNVD 合并），不弹窗、不阻塞UI，结果写日志。
+        /// </summary>
+        private void ScheduleAutoVulnDbUpdate()
+        {
+            if (_autoVulnDbUpdateStarted) return;
+            _autoVulnDbUpdateStarted = true;
+
+            // 延迟5秒执行，避开启动高峰，减少对首屏加载的影响
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            timer.Tick += async (s, e) =>
+            {
+                timer.Stop();
+                try
+                {
+                    var updater = new VulnerabilityDatabaseUpdater();
+                    if (!updater.NeedUpdate())
+                    {
+                        Log($"[漏洞库自动更新] 数据仍是最新（上次更新: {updater.LastUpdateTime:yyyy-MM-dd HH:mm}），跳过");
+                        return;
+                    }
+
+                    Log($"[漏洞库自动更新] 漏洞库已过期（上次更新: {updater.LastUpdateTime:yyyy-MM-dd HH:mm}），开始联网更新...");
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+
+                    var success = await updater.UpdateAsync();
+
+                    sw.Stop();
+                    if (success)
+                    {
+                        Log($"[漏洞库自动更新] 完成（耗时 {sw.Elapsed.TotalSeconds:F1} 秒）: {updater.UpdateStatus}");
+                    }
+                    else
+                    {
+                        Log($"[漏洞库自动更新] 失败: {updater.UpdateStatus}（下次启动将重试）");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"[漏洞库自动更新] 异常: {ex.Message}");
+                }
+            };
+            timer.Start();
+            Log("[漏洞库自动更新] 已调度（5秒后检查是否需要联网更新）");
         }
 
         // 初始化图表
