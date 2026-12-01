@@ -4305,6 +4305,10 @@ namespace NetSecurityScanner
             }
             catch (Exception ex)
             {
+                Log($"[摄像头窗口] 打开失败: {ex.GetType().FullName}: {ex.Message}");
+                Log($"[摄像头窗口] 堆栈: {ex.StackTrace}");
+                if (ex.InnerException != null)
+                    Log($"[摄像头窗口] 内部异常: {ex.InnerException.GetType().FullName}: {ex.InnerException.Message}\n{ex.InnerException.StackTrace}");
                 MessageBox.Show($"打开摄像头安全扫描窗口失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }

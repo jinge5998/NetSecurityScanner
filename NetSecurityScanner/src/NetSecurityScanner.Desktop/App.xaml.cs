@@ -23,6 +23,11 @@ namespace NetSecurityScanner
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // 全局注册代码页编码提供程序：.NET Core 默认不含 system codepages，
+            // 而 iTextSharp 5.x 生成中文 PDF 时会调用 Encoding.GetEncoding("windows-1252")，
+            // 未注册会抛 "windows-1252 is not a supported encoding name" 导致 PDF 导出失败。
+            try { System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance); } catch { }
+
             try
             {
                 string logDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");

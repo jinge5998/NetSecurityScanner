@@ -28,8 +28,18 @@ namespace NetSecurityScanner.Core.Services
         private readonly List<CameraWeakPasswordEntry> _weakPasswords = new();
         private readonly HikvisionPoC _hikvisionPoC;
         private readonly DahuaPoC _dahuaPoC;
-        private static readonly int[] CommonPorts = { 80, 443, 554, 8000, 8200, 37777, 81, 8080, 8443, 9000, 23, 21, 22, 3702 };
+        // 摄像头常见端口全谱：Web 管理、RTSP、ONVIF、各厂商 SDK、文件/远程服务
+        private static readonly int[] CommonPorts = {
+            80, 443, 81, 88, 554, 1935,          // Web / RTSP / RTMP
+            8000, 8001, 8080, 8081, 8443, 8888,  // HTTP 备用 / HTTPS
+            8200, 37777, 37778, 34567,           // 海康 / 大华 / 雄迈
+            9000, 9001, 6036, 7001, 7002,        // 其他厂商
+            3702,                                 // ONVIF discovery
+            22, 21, 23,                          // SSH / FTP / Telnet
+            389, 445, 873, 5000                  // 目录 / SMB / rsync / UPnP
+        };
         private const int MaxBruteForceAttempts = 200;
+        private const int BruteForceDelayMs = 250;   // 尝试间隔，降低对目标设备影响
 
         public CameraSecurityScanner(ILogger<CameraSecurityScanner> logger)
         {
@@ -180,7 +190,7 @@ namespace NetSecurityScanner.Core.Services
             if (options.EnableWeakPasswordScan)
             {
                 progress?.Report("[*] 阶段7/7: 弱口令检测...");
-                if (target.OpenPorts.Contains(80) || target.OpenPorts.Contains(8000) || target.OpenPorts.Contains(37777) || target.OpenPorts.Contains(443))
+                if (target.OpenPorts.Any(p => p is 80 or 81 or 88 or 443 or 8080 or 8443 or 8000 or 8001 or 8200 or 37777 or 37778 or 34567))
                 {
                     await WeakPasswordScanAsync(target, result.Findings, cancellationToken, progress);
                 }
@@ -266,7 +276,7 @@ namespace NetSecurityScanner.Core.Services
 
         private async Task PortScanAsync(CameraScanTarget target, CancellationToken ct)
         {
-            var bag = new ConcurrentBag<(int port, string service)>();
+            var bag = new ConcurrentBag<(int port, string service, long ms)>();
             using var sem = new SemaphoreSlim(50);
 
             await Task.WhenAll(CommonPorts.Select(async port =>
@@ -277,16 +287,20 @@ namespace NetSecurityScanner.Core.Services
                     using var tcp = new TcpClient();
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     cts.CancelAfter(3000);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
                         await tcp.ConnectAsync(target.IpAddress, port).WaitAsync(cts.Token);
                         if (tcp.Connected)
                         {
-                            bag.Add((port, PortToService(port)));
+                            sw.Stop();
+                            bag.Add((port, PortToService(port), sw.ElapsedMilliseconds));
                         }
                     }
+                    catch (OperationCanceledException) { if (ct.IsCancellationRequested) throw; }
                     catch { }
                 }
+                catch (OperationCanceledException) { if (ct.IsCancellationRequested) throw; }
                 catch { }
                 finally
                 {
@@ -294,10 +308,11 @@ namespace NetSecurityScanner.Core.Services
                 }
             }));
 
-            foreach (var (port, svc) in bag.OrderBy(x => x.port))
+            foreach (var (port, svc, ms) in bag.OrderBy(x => x.port))
             {
                 target.OpenPorts.Add(port);
                 target.PortServices[port] = svc;
+                target.PortResponseMs[port] = ms;
             }
         }
 
@@ -307,16 +322,31 @@ namespace NetSecurityScanner.Core.Services
             22 => "SSH",
             23 => "Telnet",
             80 => "HTTP",
-            443 => "HTTPS",
-            554 => "RTSP",
-            3702 => "ONVIF-Discovery",
-            8000 => "Hikvision SDK",
-            8200 => "Hikvision",
-            37777 => "Dahua SDK",
             81 => "HTTP-Alt",
+            88 => "HTTP-Alt",
+            389 => "LDAP",
+            443 => "HTTPS",
+            445 => "SMB",
+            554 => "RTSP",
+            873 => "rsync",
+            1935 => "RTMP",
+            3702 => "ONVIF-Discovery",
+            5000 => "UPnP",
+            6036 => "Config",
+            7001 => "SDK",
+            7002 => "SDK-SSL",
+            8000 => "Hikvision SDK",
+            8001 => "Hikvision SDK-Alt",
             8080 => "HTTP-Proxy",
+            8081 => "HTTP-Alt",
+            8200 => "Hikvision",
             8443 => "HTTPS-Alt",
+            8888 => "HTTP-Alt",
             9000 => "RTSP-Alt",
+            9001 => "SDK-Alt",
+            34567 => "Xiongmai SDK",
+            37777 => "Dahua SDK",
+            37778 => "Dahua SDK-Alt",
             _ => "Unknown"
         };
 
@@ -331,7 +361,6 @@ namespace NetSecurityScanner.Core.Services
             try
             {
                 using var udp = new UdpClient();
-                udp.Client.ReceiveTimeout = 5000;
                 var endpoint = new IPEndPoint(IPAddress.Parse(target.IpAddress), 3702);
 
                 var probe = @"<?xml version=""1.0"" encoding=""UTF-8""?>
@@ -366,6 +395,15 @@ namespace NetSecurityScanner.Core.Services
                     if (modelMatch.Success)
                     {
                         target.HardwareVersion = modelMatch.Groups[1].Value.Trim();
+                        target.Model = modelMatch.Groups[1].Value.Trim();
+                    }
+
+                    // 从 ProbeMatch 中提取设备服务 XAddr（用于后续 GetDeviceInformation）
+                    var xaddrMatch = Regex.Match(response, @"XAddrs>([^<]+)<");
+                    if (xaddrMatch.Success)
+                    {
+                        var addrs = xaddrMatch.Groups[1].Value.Trim().Split(new[] { ' ', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (addrs.Length > 0) target.OnvifDeviceServiceUrl = addrs[0];
                     }
                 }
             }
@@ -373,6 +411,103 @@ namespace NetSecurityScanner.Core.Services
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "ONVIF discovery failed for {Ip}", target.IpAddress);
+            }
+
+            // 第二阶段：通过 ONVIF Device Service 尝试 GetDeviceInformation（未授权访问检测）
+            await OnvifDeviceInfoAsync(target, findings, ct, progress);
+        }
+
+        /// <summary>
+        /// 通过 ONVIF Device Service 的 GetDeviceInformation 获取设备信息。
+        /// 若无需认证即可返回 Manufacturer/Model/FirmwareVersion/SerialNumber，则标记 ONVIF 未授权访问。
+        /// ONVIF 设备服务通常在各 HTTP 管理端口或 80/2020/8080 的 /onvif/device_service。
+        /// </summary>
+        private async Task OnvifDeviceInfoAsync(
+            CameraScanTarget target,
+            List<CameraVulnFinding> findings,
+            CancellationToken ct,
+            IProgress<string>? progress)
+        {
+            // 候选设备服务地址：ProbeMatch 中提取的 XAddr 优先，否则枚举常见路径
+            var candidates = new List<string>();
+            if (!string.IsNullOrEmpty(target.OnvifDeviceServiceUrl))
+                candidates.Add(target.OnvifDeviceServiceUrl);
+
+            var httpPorts = target.OpenPorts.Where(p => p is 80 or 81 or 88 or 8080 or 8081 or 8000 or 8200 or 8443 or 443 or 2020 or 8899).ToList();
+            foreach (var p in httpPorts)
+            {
+                var scheme = (p == 443 || p == 8443) ? "https" : "http";
+                candidates.Add($"{scheme}://{target.IpAddress}:{p}/onvif/device_service");
+            }
+            if (!candidates.Any()) return;
+
+            var soapBody =
+                @"<?xml version=""1.0"" encoding=""UTF-8""?>
+<s:Envelope xmlns:s=""http://www.w3.org/2003/05/soap-envelope"">
+  <s:Body xmlns:tds=""http://www.onvif.org/ver10/device/wsdl"">
+    <tds:GetDeviceInformation/>
+  </s:Body>
+</s:Envelope>";
+
+            foreach (var url in candidates.Distinct())
+            {
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(4000);
+                    using var content = new StringContent(soapBody, Encoding.UTF8, "application/soap+xml");
+                    using var resp = await _httpClient.PostAsync(url, content, cts.Token);
+                    if (!resp.IsSuccessStatusCode) continue;
+
+                    var body = await resp.Content.ReadAsStringAsync(ct);
+                    if (!body.Contains("GetDeviceInformationResponse") && !body.Contains("Manufacturer"))
+                        continue;
+
+                    // 解析设备信息
+                    string Field(string name)
+                    {
+                        var m = Regex.Match(body, $@"<[^>]*{name}[^>]*>([^<]+)</");
+                        return m.Success ? m.Groups[1].Value.Trim() : string.Empty;
+                    }
+
+                    var mfg = Field("Manufacturer");
+                    var model = Field("Model");
+                    var fw = Field("FirmwareVersion");
+                    var sn = Field("SerialNumber");
+                    var hw = Field("HardwareId");
+
+                    if (!string.IsNullOrEmpty(mfg) && string.IsNullOrEmpty(target.DetectedVendor))
+                        target.DetectedVendor = mfg;
+                    if (!string.IsNullOrEmpty(model)) { target.Model = model; target.HardwareVersion = model; }
+                    if (!string.IsNullOrEmpty(fw)) target.FirmwareVersion = fw;
+                    if (!string.IsNullOrEmpty(sn)) target.SerialNumber = sn;
+                    if (!string.IsNullOrEmpty(hw) && string.IsNullOrEmpty(target.HardwareVersion)) target.HardwareVersion = hw;
+
+                    // 无需认证即返回设备信息 → ONVIF 未授权
+                    target.OnvifUnauthenticated = true;
+                    target.OnvifDeviceServiceUrl = url;
+                    progress?.Report($"  [!] ONVIF 未授权：无需认证可读取设备信息（{url}）");
+
+                    findings.Add(new CameraVulnFinding
+                    {
+                        CveId = "ONVIF-ANON-001",
+                        Name = "ONVIF 未授权访问",
+                        Description = "设备的 ONVIF Device Service 未启用认证，任意访问者可调用 GetDeviceInformation 读取厂商、型号、固件与序列号，并可进一步枚举媒体配置、探测视频流。",
+                        Severity = "Medium",
+                        CvssScore = 5.3,
+                        Vendor = target.DetectedVendor,
+                        Confirmed = true,
+                        DetectionMethod = "ONVIF-GetDeviceInformation",
+                        Evidence = $"ONVIF GetDeviceInformation 未认证成功: 厂商={mfg}, 型号={model}, 固件={fw}, SN={sn}",
+                        Remedy = "为 ONVIF 服务启用 WS-UsernameToken 认证并设置强口令；限制 ONVIF 服务仅内网访问；升级固件修复已知未授权问题"
+                    });
+                    return;
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "ONVIF device info probe failed: {Url}", url);
+                }
             }
         }
 
@@ -389,7 +524,7 @@ namespace NetSecurityScanner.Core.Services
                 {
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     cts.CancelAfter(5000);
-                    var resp = await _httpClient.GetAsync(url, cts.Token);
+                    using var resp = await _httpClient.GetAsync(url, cts.Token);
                     target.Port = port;
                     target.Protocol = scheme;
                     target.HttpServerHeader = resp.Headers.Server?.ToString() ?? string.Empty;
@@ -456,6 +591,40 @@ namespace NetSecurityScanner.Core.Services
                     _logger.LogDebug(ex, "HTTP probe failed on port {Port}", port);
                 }
             }
+
+            // favicon 指纹证据（补充品牌识别）
+            await CollectFaviconEvidenceAsync(target, ct);
+        }
+
+        /// <summary>
+        /// 采集 favicon.ico 的 MD5 作为指纹证据，并按已知哈希/登录路径补充品牌线索。
+        /// </summary>
+        private async Task CollectFaviconEvidenceAsync(CameraScanTarget target, CancellationToken ct)
+        {
+            var httpPorts = target.OpenPorts.Where(p => p is 80 or 81 or 88 or 8000 or 8080 or 443 or 8443).ToList();
+            foreach (var port in httpPorts)
+            {
+                var scheme = (port == 443 || port == 8443) ? "https" : "http";
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(3500);
+                    using var resp = await _httpClient.GetAsync($"{scheme}://{target.IpAddress}:{port}/favicon.ico", cts.Token);
+                    if (!resp.IsSuccessStatusCode) continue;
+                    var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+                    if (bytes.Length < 16) continue;
+
+                    using var md5 = System.Security.Cryptography.MD5.Create();
+                    var hash = BitConverter.ToString(md5.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+                    target.FingerprintEvidence.Add($"favicon:{port}:{hash}");
+                    break;
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "favicon probe failed on port {Port}", port);
+                }
+            }
         }
 
         private async Task FirmwareProbeAsync(CameraScanTarget target, CancellationToken ct)
@@ -493,24 +662,51 @@ namespace NetSecurityScanner.Core.Services
                 {
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     cts.CancelAfter(4000);
-                    var resp = await _httpClient.GetAsync(url, cts.Token);
+                    using var resp = await _httpClient.GetAsync(url, cts.Token);
                     if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.Unauthorized) continue;
 
                     var body = await resp.Content.ReadAsStringAsync(ct);
-                    var versionMatch = Regex.Match(body, @"version[\""\s:=]+([\""\']?)([\d\.]+)");
-                    if (versionMatch.Success)
-                    {
-                        target.FirmwareVersion = versionMatch.Groups[2].Value;
-                    }
-
-                    var hwMatch = Regex.Match(body, @"model[\""\s:=]+([\""\']?)([\w\-]+)");
-                    if (hwMatch.Success)
-                    {
-                        target.HardwareVersion = hwMatch.Groups[2].Value;
-                    }
+                    ParseDeviceFields(target, body);
                 }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// 从 deviceInfo XML / JSON / HTML 中解析多字段（厂商/型号/固件/序列号/硬件）。
+        /// 兼容海康 ISAPI 与 ONVIF 的 deviceInfo 结构。
+        /// </summary>
+        private static void ParseDeviceFields(CameraScanTarget target, string body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return;
+
+            string Field(params string[] names)
+            {
+                foreach (var n in names)
+                {
+                    // XML 标签形式 <deviceName>xxx</deviceName> 或属性 "deviceName":"xxx"
+                    var m = Regex.Match(body, $@"<[^>]*{n}[^>]*>([^<]+)</", RegexOptions.IgnoreCase);
+                    if (m.Success && !string.IsNullOrWhiteSpace(m.Groups[1].Value)) return m.Groups[1].Value.Trim();
+                    var j = Regex.Match(body, $@"""{n}""\s*:\s*""([^""]+)""", RegexOptions.IgnoreCase);
+                    if (j.Success && !string.IsNullOrWhiteSpace(j.Groups[1].Value)) return j.Groups[1].Value.Trim();
+                }
+                return string.Empty;
+            }
+
+            var fw = Field("firmwareVersion", "softwareVersion", "version");
+            if (!string.IsNullOrEmpty(fw) && Regex.IsMatch(fw, @"\d")) target.FirmwareVersion = fw;
+
+            var model = Field("model", "deviceModel", "productName");
+            if (!string.IsNullOrEmpty(model)) { target.Model = model; if (string.IsNullOrEmpty(target.HardwareVersion)) target.HardwareVersion = model; }
+
+            var vendor = Field("manufacturer", "deviceName", "vendor");
+            if (!string.IsNullOrEmpty(vendor) && string.IsNullOrEmpty(target.DetectedVendor)) target.DetectedVendor = vendor;
+
+            var sn = Field("serialNumber", "serialNo");
+            if (!string.IsNullOrEmpty(sn)) target.SerialNumber = sn;
+
+            var hw = Field("hardwareId", "hardwareVersion");
+            if (!string.IsNullOrEmpty(hw) && string.IsNullOrEmpty(target.HardwareVersion)) target.HardwareVersion = hw;
         }
 
         private async Task VulnDetectionAsync(
@@ -579,7 +775,7 @@ namespace NetSecurityScanner.Core.Services
                     HttpResponseMessage resp;
                     if (vuln.PoCMethod.Equals("POST", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(vuln.PoCPayload))
                     {
-                        var content = new StringContent(vuln.PoCPayload, Encoding.UTF8, "application/xml");
+                        using var content = new StringContent(vuln.PoCPayload, Encoding.UTF8, "application/xml");
                         resp = await _httpClient.PostAsync(url, content, cts.Token);
                     }
                     else
@@ -587,13 +783,17 @@ namespace NetSecurityScanner.Core.Services
                         resp = await _httpClient.GetAsync(url, cts.Token);
                     }
 
-                    if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.Unauthorized && resp.StatusCode != HttpStatusCode.Forbidden)
-                        continue;
+                    using (resp)
+                    {
+                        if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.Unauthorized && resp.StatusCode != HttpStatusCode.Forbidden)
+                            continue;
 
-                    var body = await resp.Content.ReadAsStringAsync(ct);
-                    if (body.Contains(vuln.VerificationPattern, StringComparison.OrdinalIgnoreCase))
-                        return true;
+                        var body = await resp.Content.ReadAsStringAsync(ct);
+                        if (body.Contains(vuln.VerificationPattern, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
                 }
+                catch (OperationCanceledException) { throw; }
                 catch { }
             }
             return false;
@@ -605,52 +805,114 @@ namespace NetSecurityScanner.Core.Services
             CancellationToken ct,
             IProgress<string>? progress)
         {
-            if (!target.OpenPorts.Contains(554)) return;
+            var rtspPorts = target.OpenPorts.Where(p => p is 554 or 9000 or 8554 or 10554).ToList();
+            if (!rtspPorts.Any()) return;
 
-            progress?.Report("  → 检测 RTSP 认证状态...");
+            progress?.Report("  → 检测 RTSP 认证状态与流路径...");
+
+            // 常见各厂商流路径
+            var pathCandidates = new[]
+            {
+                "/stream1", "/live", "/live/ch00_0", "/h264/ch1/main/av_stream",
+                "/cam/realmonitor?channel=1&subtype=0", "/Streaming/Channels/101",
+                "/onvif/profile1/media.smp", "/1", "/11", "/av0_0", "/videoMain"
+            };
+
+            bool authDetected = false;
+            bool anonConfirmed = false;
+            string confirmedPath = "";
+
+            foreach (var port in rtspPorts)
+            {
+                foreach (var path in pathCandidates)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    var result = await ProbeRtspAsync(target.IpAddress, port, path, ct);
+                    if (result.status == "anonymous")
+                    {
+                        anonConfirmed = true;
+                        confirmedPath = $"rtsp://{target.IpAddress}:{port}{path}";
+                        target.RtspPaths.Add(confirmedPath);
+                        if (!string.IsNullOrEmpty(result.sdpInfo))
+                            target.FingerprintEvidence.Add($"rtsp-sdp:{result.sdpInfo}");
+                        break;
+                    }
+                    else if (result.status == "auth")
+                    {
+                        authDetected = true;
+                        target.RtspAuthRequired = true;
+                    }
+                }
+                if (anonConfirmed) break;
+            }
+
+            if (anonConfirmed)
+            {
+                target.RtspAuthRequired = false;
+                findings.Add(new CameraVulnFinding
+                {
+                    CveId = "RTSP-ANON-001",
+                    Name = "RTSP 未授权访问",
+                    Description = "RTSP 视频流无需认证即可访问，任意访问者可拉取实时监控画面，存在严重隐私泄露风险。",
+                    Severity = "High",
+                    CvssScore = 7.5,
+                    Vendor = target.DetectedVendor,
+                    Confirmed = true,
+                    Evidence = $"RTSP DESCRIBE 返回 200 OK，无需认证即可获取视频流: {confirmedPath}",
+                    DetectionMethod = "RTSPProbe",
+                    Remedy = "启用 RTSP 认证，设置强密码；如需公网访问请使用 VPN"
+                });
+                progress?.Report($"  [!] RTSP 未授权访问确认: {confirmedPath}");
+            }
+            else if (authDetected)
+            {
+                progress?.Report("  [+] RTSP 已启用认证 (401)");
+            }
+        }
+
+        /// <summary>
+        /// 向给定 RTSP 路径发送 DESCRIBE，返回认证状态与 SDP 特征。
+        /// status: anonymous(200)/auth(401/403)/notfound(404/454)/error
+        /// </summary>
+        private async Task<(string status, string sdpInfo)> ProbeRtspAsync(string ip, int port, string path, CancellationToken ct)
+        {
             try
             {
                 using var tcp = new TcpClient();
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(5000);
-                await tcp.ConnectAsync(target.IpAddress, 554).WaitAsync(cts.Token);
+                cts.CancelAfter(4000);
+                await tcp.ConnectAsync(ip, port).WaitAsync(cts.Token);
 
                 using var stream = tcp.GetStream();
-                var probeUri = $"rtsp://{target.IpAddress}:554/stream1";
-                var request = $"DESCRIBE {probeUri} RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n";
+                var probeUri = $"rtsp://{ip}:{port}{path}";
+                var request = $"DESCRIBE {probeUri} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: NetSecurityScanner\r\nAccept: application/sdp\r\n\r\n";
                 var data = Encoding.ASCII.GetBytes(request);
-                await stream.WriteAsync(data, ct);
+                await stream.WriteAsync(data, cts.Token);
 
-                var buffer = new byte[4096];
-                var read = await stream.ReadAsync(buffer, ct);
+                var buffer = new byte[8192];
+                var read = await stream.ReadAsync(buffer, 0, buffer.Length, cts.Token);
                 var response = Encoding.ASCII.GetString(buffer, 0, read);
 
-                if (response.Contains("200 OK") || (response.Contains("454") == false && response.Contains("401") == false && response.StartsWith("RTSP/1.0")))
+                if (!response.StartsWith("RTSP/1.0")) return ("error", "");
+
+                var firstLine = response.Split('\n')[0];
+                if (firstLine.Contains("200"))
                 {
-                    findings.Add(new CameraVulnFinding
-                    {
-                        CveId = "RTSP-ANON-001",
-                        Name = "RTSP 未授权访问",
-                        Severity = "High",
-                        CvssScore = 7.5,
-                        Vendor = target.DetectedVendor,
-                        Confirmed = true,
-                        Evidence = $"RTSP DESCRIBE 返回 200 OK，无需认证即可获取视频流: {probeUri}",
-                        DetectionMethod = "RTSPProbe",
-                        Remedy = "启用 RTSP 认证，设置强密码；如需公网访问请使用 VPN"
-                    });
-                    progress?.Report("  [!] RTSP 未授权访问确认");
+                    // 解析 SDP：编码格式 o=/m= 行，作为指纹证据
+                    var mLine = Regex.Match(response, @"m=video[^\r\n]*");
+                    var encodings = new List<string>();
+                    foreach (Match c in Regex.Matches(response, @"a=rtpmap:\d+\s+([A-Za-z0-9/]+)"))
+                        encodings.Add(c.Groups[1].Value);
+                    var info = mLine.Success ? mLine.Value.Trim() : "";
+                    if (encodings.Any()) info += " codecs=" + string.Join(",", encodings.Distinct().Take(4));
+                    return ("anonymous", info);
                 }
-                else if (response.Contains("401"))
-                {
-                    progress?.Report("  [+] RTSP 已启用认证 (401)");
-                }
+                if (firstLine.Contains("401") || firstLine.Contains("403"))
+                    return ("auth", "");
+                return ("notfound", "");
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "RTSP auth check failed for {Ip}", target.IpAddress);
-            }
+            catch (OperationCanceledException) { return ("error", ""); }
+            catch { return ("error", ""); }
         }
 
         private async Task WeakPasswordScanAsync(
@@ -684,6 +946,9 @@ namespace NetSecurityScanner.Core.Services
 
                         try
                         {
+                            // 轻微间隔，降低对目标设备的压力并规避触发账户锁定/频率限制
+                            if (attempts > 1) await Task.Delay(BruteForceDelayMs, ct);
+
                             var success = false;
                             string evidence = string.Empty;
 
@@ -705,7 +970,8 @@ namespace NetSecurityScanner.Core.Services
                                 confirmed++;
                                 findings.Add(new CameraVulnFinding
                                 {
-                                    CveId = $"WP-{confirmed}",
+                                    // 稳定指纹：基于用户名（不含口令），保证跨会话差异比对正确
+                                    CveId = $"WEAK-PWD-{user}",
                                     Name = "弱口令",
                                     Severity = "Critical",
                                     CvssScore = 9.8,
@@ -715,7 +981,7 @@ namespace NetSecurityScanner.Core.Services
                                     DetectionMethod = "BruteForce",
                                     Remedy = "立即修改默认口令为 12 位以上强密码（大小写+数字+特殊字符）"
                                 });
-                                progress?.Report($"  [!] 发现弱口令: {user}/{pwd}");
+                                progress?.Report($"  [!] 发现弱口令: {user}/****");
                             }
                         }
                         catch (OperationCanceledException) { throw; }
@@ -738,10 +1004,10 @@ namespace NetSecurityScanner.Core.Services
             using var request = new HttpRequestMessage(HttpMethod.Get, loginUrl);
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", auth);
 
-            var resp = await _httpClient.SendAsync(request, cts.Token);
+            using var resp = await _httpClient.SendAsync(request, cts.Token);
             if (resp.IsSuccessStatusCode)
             {
-                return (true, $"Hikvision Basic 认证成功 - 用户名: {user}, 密码: {pwd}");
+                return (true, $"Hikvision Basic 认证成功 - 用户名: {user}, 密码: ****");
             }
             return (false, string.Empty);
         }
@@ -755,12 +1021,12 @@ namespace NetSecurityScanner.Core.Services
 
             var payload = $"{{\"method\":\"global.login\",\"params\":{{\"authorityType\":0,\"passwordType\":\"Plain\",\"userName\":\"{user}\",\"password\":\"{pwd}\"}},\"id\":1}}";
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            var resp = await _httpClient.PostAsync(loginUrl, content, cts.Token);
+            using var resp = await _httpClient.PostAsync(loginUrl, content, cts.Token);
             var body = await resp.Content.ReadAsStringAsync(ct);
 
             if (body.Contains("\"result\":0") || body.Contains("session"))
             {
-                return (true, $"Dahua RPC2 登录成功 - 用户名: {user}, 密码: {pwd}");
+                return (true, $"Dahua RPC2 登录成功 - 用户名: {user}, 密码: ****");
             }
             return (false, string.Empty);
         }
@@ -776,14 +1042,14 @@ namespace NetSecurityScanner.Core.Services
             using var request = new HttpRequestMessage(HttpMethod.Get, loginUrl);
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", auth);
 
-            var resp = await _httpClient.SendAsync(request, cts.Token);
+            using var resp = await _httpClient.SendAsync(request, cts.Token);
             if (resp.IsSuccessStatusCode)
             {
                 var body = await resp.Content.ReadAsStringAsync(ct);
                 if (body.Contains("login", StringComparison.OrdinalIgnoreCase) == false &&
                     body.Length > 200)
                 {
-                    return (true, $"HTTP Basic 认证成功 - 用户名: {user}, 密码: {pwd}");
+                    return (true, $"HTTP Basic 认证成功 - 用户名: {user}, 密码: ****");
                 }
             }
             return (false, string.Empty);
