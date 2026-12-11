@@ -772,26 +772,27 @@ namespace NetSecurityScanner.Core.Services
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     cts.CancelAfter(5000);
 
-                    HttpResponseMessage resp;
+                    using var req = new HttpRequestMessage(
+                        new HttpMethod(vuln.PoCMethod ?? "GET"), url);
+
+                    // PoC 附加头（如 CVE-2018-9995 需要 Cookie: uid=admin）
+                    foreach (var kv in vuln.PoCHeaders)
+                        req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+
                     if (vuln.PoCMethod.Equals("POST", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(vuln.PoCPayload))
                     {
-                        using var content = new StringContent(vuln.PoCPayload, Encoding.UTF8, "application/xml");
-                        resp = await _httpClient.PostAsync(url, content, cts.Token);
-                    }
-                    else
-                    {
-                        resp = await _httpClient.GetAsync(url, cts.Token);
+                        var mediaType = string.IsNullOrEmpty(vuln.PoCContentType) ? "application/xml" : vuln.PoCContentType;
+                        req.Content = new StringContent(vuln.PoCPayload, Encoding.UTF8, mediaType);
                     }
 
-                    using (resp)
-                    {
-                        if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.Unauthorized && resp.StatusCode != HttpStatusCode.Forbidden)
-                            continue;
+                    using var resp = await _httpClient.SendAsync(req, cts.Token);
 
-                        var body = await resp.Content.ReadAsStringAsync(ct);
-                        if (body.Contains(vuln.VerificationPattern, StringComparison.OrdinalIgnoreCase))
-                            return true;
-                    }
+                    if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.Unauthorized && resp.StatusCode != HttpStatusCode.Forbidden)
+                        continue;
+
+                    var body = await resp.Content.ReadAsStringAsync(ct);
+                    if (body.Contains(vuln.VerificationPattern, StringComparison.OrdinalIgnoreCase))
+                        return true;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch { }
@@ -811,11 +812,29 @@ namespace NetSecurityScanner.Core.Services
             progress?.Report("  → 检测 RTSP 认证状态与流路径...");
 
             // 常见各厂商流路径
+            // RTSP 流路径字典（参考 Cameradar 路由字典与各厂商公开文档）
             var pathCandidates = new[]
             {
-                "/stream1", "/live", "/live/ch00_0", "/h264/ch1/main/av_stream",
-                "/cam/realmonitor?channel=1&subtype=0", "/Streaming/Channels/101",
-                "/onvif/profile1/media.smp", "/1", "/11", "/av0_0", "/videoMain"
+                // 通用
+                "/stream1", "/stream", "/live", "/play", "/video1", "/media", "/rtsp",
+                // 海康 Hikvision
+                "/h264/ch1/main/av_stream", "/h264/ch1/sub/av_stream", "/Streaming/Channels/101",
+                "/Streaming/Channels/102", "/ISAPI/Streaming/channels/101",
+                // 大华 Dahua
+                "/cam/realmonitor?channel=1&subtype=0", "/cam/realmonitor?channel=1&subtype=1",
+                "/live/ch00_0", "/live/ch00_1", "/live/ch0_0",
+                // ONVIF
+                "/onvif/profile1/media.smp", "/onvif/media", "/onvif1", "/onvif2",
+                // 宇视 Uniview
+                "/media/video1", "/unicast/c1/s0/live",
+                // 简短编号型（杂牌/DVR 常用）
+                "/1", "/0", "/11", "/12", "/av0_0", "/av1_0", "/videoMain", "/video",
+                "/h264", "/h264_1", "/ch0_0", "/ch01", "/ch1", "/channel1",
+                // 其他常见
+                "/rtsp_live1", "/stream0", "/live1.sdp", "/live.sdp", "/test.sdp",
+                "/mpeg4/1/media.amp", "/mp4", "/v1", "/feed1", "/ipcam", "/mobilenew",
+                "/user=admin_password=_channel=1_stream=0_.sdp",
+                "/user=admin_password=12345_channel=1_stream=0_.sdp"
             };
 
             bool authDetected = false;
@@ -824,9 +843,15 @@ namespace NetSecurityScanner.Core.Services
 
             foreach (var port in rtspPorts)
             {
+                int tried = 0;
                 foreach (var path in pathCandidates)
                 {
                     if (ct.IsCancellationRequested) return;
+                    // 已确认设备启用认证 → 无需穷举全部路径，跳到下一端口
+                    if (authDetected) break;
+                    // 控制单端口尝试次数：防止大字典 × 慢超时拖垮批量扫描
+                    if (tried >= 20) break;
+                    tried++;
                     var result = await ProbeRtspAsync(target.IpAddress, port, path, ct);
                     if (result.status == "anonymous")
                     {
