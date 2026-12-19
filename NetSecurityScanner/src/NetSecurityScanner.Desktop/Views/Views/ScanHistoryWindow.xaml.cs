@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -641,9 +642,9 @@ namespace NetSecurityScanner.Views
 
             foreach (var history in _filteredHistory)
             {
-                sb.AppendLine($"{history.ScanId},{history.Target},{history.ScanTime:yyyy-MM-dd HH:mm},{history.ScanMode}," +
+                sb.AppendLine($"{CsvEscaper.Escape(history.ScanId)},{CsvEscaper.Escape(history.Target)},{CsvEscaper.Escape(history.ScanTime.ToString("yyyy-MM-dd HH:mm"))},{CsvEscaper.Escape(history.ScanMode)}," +
                     $"{history.TotalVulnerabilities},{history.CriticalCount},{history.HighCount}," +
-                    $"{history.MediumCount},{history.LowCount},{history.Duration},{history.ScanStatus}");
+                    $"{history.MediumCount},{history.LowCount},{CsvEscaper.Escape(history.Duration.ToString())},{CsvEscaper.Escape(history.ScanStatus)}");
             }
 
             await File.WriteAllTextAsync(filePath, sb.ToString(), Encoding.UTF8);

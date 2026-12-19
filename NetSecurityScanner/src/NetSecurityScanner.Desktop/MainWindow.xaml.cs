@@ -2967,10 +2967,7 @@ namespace NetSecurityScanner
 
         private static string EscapeCsvField(string field)
         {
-            if (string.IsNullOrEmpty(field)) return "";
-            if (field.Contains(",") || field.Contains("\"") || field.Contains("\n") || field.Contains("\r"))
-                return $"\"{field.Replace("\"", "\"\"")}\"";
-            return field;
+            return CsvEscaper.Escape(field);
         }
 
         private async Task<string> GenerateTxtReport(List<CompleteScanResult> completeResults, string savePath)
@@ -4167,7 +4164,7 @@ namespace NetSecurityScanner
 
                         foreach (var result in results)
                         {
-                            csvContent.AppendLine($"{result.Id},\"{result.Name}\",\"{result.RiskLevel}\",{result.Port},\"{result.Service}\",\"{result.CveId}\",\"{result.DetectionMethod}\",\"{result.Description}\",\"{result.Solution}\",\"{result.References}\"");
+                            csvContent.AppendLine($"{result.Id},{EscapeCsvField(result.Name)},{EscapeCsvField(result.RiskLevel)},{result.Port},{EscapeCsvField(result.Service)},{EscapeCsvField(result.CveId)},{EscapeCsvField(result.DetectionMethod)},{EscapeCsvField(result.Description)},{EscapeCsvField(result.Solution)},{EscapeCsvField(result.References)}");
                         }
 
                         File.WriteAllText(saveFileDialog.FileName, csvContent.ToString(), Encoding.UTF8);

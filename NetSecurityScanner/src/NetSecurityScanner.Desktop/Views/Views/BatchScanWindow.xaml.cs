@@ -1106,7 +1106,7 @@ namespace NetSecurityScanner.Views
             sb.AppendLine("IP地址,状态,开放端口数,漏洞数,严重,高危,扫描时长,错误信息");
             foreach (var item in _ipItems)
             {
-                sb.AppendLine($"{item.IpAddress},{item.Status},{item.OpenPortsCount},{item.VulnCount},{item.CriticalCount},{item.HighCount},{item.DurationText},{item.ErrorMessage}");
+                sb.AppendLine($"{CsvEscaper.Escape(item.IpAddress)},{CsvEscaper.Escape(item.Status)},{item.OpenPortsCount},{item.VulnCount},{item.CriticalCount},{item.HighCount},{CsvEscaper.Escape(item.DurationText)},{CsvEscaper.Escape(item.ErrorMessage)}");
             }
             return sb.ToString();
         }

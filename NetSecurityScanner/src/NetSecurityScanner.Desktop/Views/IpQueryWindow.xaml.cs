@@ -15,6 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Views
 {
@@ -407,7 +408,7 @@ namespace NetSecurityScanner.Views
                     sb.AppendLine("序号,源,IP地址,类型,地址族,耗时(ms),状态");
                     foreach (var r in _currentDnsResults)
                     {
-                        sb.AppendLine($"{r.Index},{r.Source},{r.IpAddress},{r.AddressType},{r.AddressFamily},{r.DurationMs},{r.Status}");
+                        sb.AppendLine($"{r.Index},{CsvEscaper.Escape(r.Source)},{CsvEscaper.Escape(r.IpAddress)},{CsvEscaper.Escape(r.AddressType)},{CsvEscaper.Escape(r.AddressFamily)},{r.DurationMs},{CsvEscaper.Escape(r.Status)}");
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
                     MessageBox.Show($"结果已导出到: {dlg.FileName}", "成功",

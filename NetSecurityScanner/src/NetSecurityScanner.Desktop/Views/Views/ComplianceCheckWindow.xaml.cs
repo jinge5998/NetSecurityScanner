@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -222,7 +223,7 @@ namespace NetSecurityScanner.Views
             sb.AppendLine("检查ID,类别,检查项,要求,检查方法,状态,备注");
             foreach (var r in _currentReport!.Results)
             {
-                sb.AppendLine($"{r.CheckId},{r.Category},{r.Item},{r.Requirement},{r.CheckMethod},{r.Status},{r.Remark}");
+                sb.AppendLine($"{CsvEscaper.Escape(r.CheckId)},{CsvEscaper.Escape(r.Category)},{CsvEscaper.Escape(r.Item)},{CsvEscaper.Escape(r.Requirement)},{CsvEscaper.Escape(r.CheckMethod)},{CsvEscaper.Escape(r.Status.ToString())},{CsvEscaper.Escape(r.Remark)}");
             }
             await File.WriteAllTextAsync(filePath, sb.ToString());
         }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Text;
 using NetSecurityScanner.Models;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Core.Services
 {
@@ -42,10 +43,11 @@ namespace NetSecurityScanner.Core.Services
       }
       sb.AppendLine("</table>");
 
-      sb.AppendLine("<h3>漏洞列表</h3><table><tr><th>名称</th><th>风险</th><th>端口/服务</th><th>描述</th><th>解决方案</th></tr>");
+      sb.AppendLine("<h3>漏洞列表</h3><table><tr><th>名称</th><th>风险</th><th>端口/服务</th><th>KEV已利用</th><th>描述</th><th>解决方案</th></tr>");
       foreach (var v in scanResult.VulnerabilityResults)
       {
-        sb.AppendLine($"<tr><td>{HtmlEscape(v.Name)}</td><td>{HtmlEscape(v.RiskLevel)}</td><td>{(v.Port?.ToString() ?? "-")}/{HtmlEscape(v.Service)}</td><td>{HtmlEscape(v.Description)}</td><td>{HtmlEscape(v.Solution)}</td></tr>");
+        var kev = v.IsKnownExploited ? "✅ 是" : "-";
+        sb.AppendLine($"<tr><td>{HtmlEscape(v.Name)}</td><td>{HtmlEscape(v.RiskLevel)}</td><td>{(v.Port?.ToString() ?? "-")}/{HtmlEscape(v.Service)}</td><td>{kev}</td><td>{HtmlEscape(v.Description)}</td><td>{HtmlEscape(v.Solution)}</td></tr>");
       }
       sb.AppendLine("</table>");
 
@@ -74,25 +76,24 @@ namespace NetSecurityScanner.Core.Services
       if (scanResult.VulnerabilityResults.Count > 0)
       {
         sb.AppendLine();
-        sb.AppendLine("VulnName,RiskLevel,Port,Service,CveId,Description,Solution");
+        sb.AppendLine("VulnName,RiskLevel,Port,Service,CveId,Description,Solution,KnownExploited");
         foreach (var v in scanResult.VulnerabilityResults)
         {
-          sb.AppendLine($"{CsvEscape(v.Name)},{CsvEscape(v.RiskLevel)},{(v.Port?.ToString() ?? "-")},{CsvEscape(v.Service)},{CsvEscape(v.CveId)},{CsvEscape(v.Description)},{CsvEscape(v.Solution)}");
+          sb.AppendLine($"{CsvEscape(v.Name)},{CsvEscape(v.RiskLevel)},{(v.Port?.ToString() ?? "-")},{CsvEscape(v.Service)},{CsvEscape(v.CveId)},{CsvEscape(v.Description)},{CsvEscape(v.Solution)},{v.IsKnownExploited}");
         }
       }
 
       return sb.ToString();
     }
 
-    /// <summary>RFC 4180 字段转义：含分隔符/引号/换行时包裹双引号并转义内部引号。</summary>
+    /// <summary>
+    /// RFC 4180 字段转义：含分隔符/引号/换行时包裹双引号并转义内部引号。
+    /// 并防护 CSV 公式注入（CWE-1236）：字段以 = + - @ \t \r 开头时前置单引号中和，
+    /// 防止 Excel/WPS 打开报告时将目标可控内容解释为公式执行。
+    /// </summary>
     public static string CsvEscape(string? value)
     {
-      var s = value ?? string.Empty;
-      if (s.IndexOf(',') >= 0 || s.IndexOf('"') >= 0 || s.Contains('\n') || s.Contains('\r'))
-      {
-        return "\"" + s.Replace("\"", "\"\"") + "\"";
-      }
-      return s;
+      return CsvEscaper.Escape(value);
     }
   }
 }

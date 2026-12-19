@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Views
 {
@@ -435,11 +436,7 @@ namespace NetSecurityScanner.Views
 
         private static string CsvEscape(string? value)
         {
-            if (string.IsNullOrEmpty(value)) return "";
-            // CSV 转义:含逗号/引号/换行的字段用双引号包裹,内部双引号 → ""
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
-            return value;
+            return CsvEscaper.Escape(value);
         }
 
         // ========== 批量勾选助手 ==========

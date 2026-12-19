@@ -12,6 +12,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Views
 {
@@ -46,12 +47,12 @@ namespace NetSecurityScanner.Views
             Background = Brushes.White;
 
             _logService = new AttackLogService();
-            
+
             BuildUI();
-            
+
             KeyDown += Window_KeyDown;
-            
-            Loaded += async (s, e) => 
+
+            Loaded += async (s, e) =>
             {
                 try
                 {
@@ -127,9 +128,9 @@ namespace NetSecurityScanner.Views
         {
             var border = new Border { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8F9FA")), Padding = new Thickness(15, 10, 15, 10) };
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            
+
             panel.Children.Add(CreateLabel("日志源:"));
-            
+
             var logSourceCombo = new ComboBox { Width = 200, Height = 30, Margin = new Thickness(0, 0, 20, 0) };
             logSourceCombo.Items.Add("自动检测");
             logSourceCombo.Items.Add("IIS日志");
@@ -203,11 +204,11 @@ namespace NetSecurityScanner.Views
             Grid.SetColumn(_riskLevelComboBox, 8);
             grid.Children.Add(_riskLevelComboBox);
 
-            _sourceIPTextBox = new TextBox 
-            { 
-                Width = 130, 
-                Height = 28, 
-                Margin = new Thickness(0, 0, 5, 0), 
+            _sourceIPTextBox = new TextBox
+            {
+                Width = 130,
+                Height = 28,
+                Margin = new Thickness(0, 0, 5, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Foreground = Brushes.Gray
             };
@@ -215,11 +216,11 @@ namespace NetSecurityScanner.Views
             Grid.SetColumn(_sourceIPTextBox, 9);
             grid.Children.Add(_sourceIPTextBox);
 
-            _targetIPTextBox = new TextBox 
-            { 
-                Width = 130, 
-                Height = 28, 
-                Margin = new Thickness(0, 0, 10, 0), 
+            _targetIPTextBox = new TextBox
+            {
+                Width = 130,
+                Height = 28,
+                Margin = new Thickness(0, 0, 10, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Foreground = Brushes.Gray
             };
@@ -268,8 +269,8 @@ namespace NetSecurityScanner.Views
             Grid.SetRow(header, 0);
             container.Children.Add(header);
 
-            _attackLogGrid = new DataGrid 
-            { 
+            _attackLogGrid = new DataGrid
+            {
                 AutoGenerateColumns = false,
                 IsReadOnly = true,
                 CanUserAddRows = false,
@@ -334,8 +335,8 @@ namespace NetSecurityScanner.Views
 
         private Border CreateStatSection(string title, out TextBlock textBlock, bool isTotal = false, bool isTrend = false)
         {
-            var border = new Border 
-            { 
+            var border = new Border
+            {
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8F9FA")),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(15),
@@ -370,8 +371,8 @@ namespace NetSecurityScanner.Views
 
         private Border CreateStatSection(string title, out StackPanel stackPanel)
         {
-            var border = new Border 
-            { 
+            var border = new Border
+            {
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8F9FA")),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(15),
@@ -412,11 +413,11 @@ namespace NetSecurityScanner.Views
 
         private Button CreateToolbarButton(string content, string color, RoutedEventHandler clickHandler)
         {
-            return new Button 
-            { 
-                Content = content, 
-                Width = 110, 
-                Height = 30, 
+            return new Button
+            {
+                Content = content,
+                Width = 110,
+                Height = 30,
                 Margin = new Thickness(0, 0, 10, 0),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)),
                 Foreground = Brushes.White,
@@ -428,12 +429,12 @@ namespace NetSecurityScanner.Views
 
         private TextBlock CreateLabel(string text, int column = -1)
         {
-            return new TextBlock 
-            { 
-                Text = text, 
-                VerticalAlignment = VerticalAlignment.Center, 
-                Margin = new Thickness(0, 0, 8, 0), 
-                FontWeight = FontWeights.SemiBold 
+            return new TextBlock
+            {
+                Text = text,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+                FontWeight = FontWeights.SemiBold
             };
         }
 
@@ -461,9 +462,9 @@ namespace NetSecurityScanner.Views
                 if (_allEntries.Count > 0 && textBox.Text != placeholder)
                 {
                     _debounceTimer?.Stop();
-                    _debounceTimer = new System.Windows.Threading.DispatcherTimer 
-                    { 
-                        Interval = TimeSpan.FromMilliseconds(300) 
+                    _debounceTimer = new System.Windows.Threading.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(300)
                     };
                     _debounceTimer.Tick += (sender2, args) =>
                     {
@@ -485,7 +486,7 @@ namespace NetSecurityScanner.Views
                 _allEntries.Clear();
 
                 var logPaths = GetCommonLogPaths();
-                
+
                 foreach (var path in logPaths)
                 {
                     if (File.Exists(path))
@@ -494,14 +495,14 @@ namespace NetSecurityScanner.Views
                         _allEntries.AddRange(entries);
                     }
                 }
-                
+
                 if (_allEntries.Count == 0)
                 {
                     _allEntries = GenerateDemoData();
                 }
-                
+
                 _allEntries = _allEntries.OrderByDescending(e => e.Timestamp).ToList();
-                
+
                 ApplyFilter();
             }
             catch (Exception ex)
@@ -524,10 +525,10 @@ namespace NetSecurityScanner.Views
         {
             try
             {
-                if (path.Contains("iis", StringComparison.OrdinalIgnoreCase) || 
+                if (path.Contains("iis", StringComparison.OrdinalIgnoreCase) ||
                     path.Contains("W3SVC", StringComparison.OrdinalIgnoreCase))
                     return await _logService.ParseIISLog(path);
-                else if (path.Contains("nginx", StringComparison.OrdinalIgnoreCase) || 
+                else if (path.Contains("nginx", StringComparison.OrdinalIgnoreCase) ||
                          path.Contains("apache", StringComparison.OrdinalIgnoreCase) ||
                          path.Contains("httpd", StringComparison.OrdinalIgnoreCase))
                     return await _logService.ParseWebServerLog(path);
@@ -538,7 +539,7 @@ namespace NetSecurityScanner.Views
             {
                 System.Diagnostics.Debug.WriteLine($"[AttackLogWindow] 解析攻击日志失败: {ex.Message}");
             }
-            
+
             return new List<AttackLogEntry>();
         }
 
@@ -552,7 +553,7 @@ namespace NetSecurityScanner.Views
             var urls = new[] { "/login", "/admin", "/api/users", "/index.php?id=1", "/wp-admin", "/phpmyadmin", "/api/data?user=admin" };
             var methods = new[] { "GET", "POST", "PUT", "DELETE" };
             var userAgents = new[] { "Mozilla/5.0", "python-requests/2.28", "curl/7.83", "sqlmap/1.6" };
-            
+
             for (int i = 0; i < 80; i++)
             {
                 var attackType = attackTypes[random.Next(attackTypes.Length)];
@@ -570,7 +571,7 @@ namespace NetSecurityScanner.Views
                     UserAgent = userAgents[random.Next(userAgents.Length)]
                 });
             }
-            
+
             return entries;
         }
 
@@ -587,7 +588,7 @@ namespace NetSecurityScanner.Views
             };
 
             _filteredEntries = _logService.FilterEntries(_allEntries, _currentFilter);
-            
+
             _attackLogGrid.ItemsSource = _filteredEntries;
             UpdateStatistics();
             UpdateStatusBar();
@@ -602,9 +603,9 @@ namespace NetSecurityScanner.Views
         private void UpdateStatistics()
         {
             var stats = _logService.CalculateStatistics(_filteredEntries);
-            
+
             _totalAttacksText.Text = $"攻击总数: {stats.TotalAttacks}";
-            
+
             _attackTypeStatsPanel.Children.Clear();
             foreach (var kv in stats.AttacksByType)
             {
@@ -630,7 +631,7 @@ namespace NetSecurityScanner.Views
                 _topSourceIPsPanel.Children.Add(CreateStatRow(kv.Key, kv.Value, stats.TotalAttacks, "#3498DB"));
             }
 
-            _timeTrendText.Text = stats.AttacksByTime.Any() 
+            _timeTrendText.Text = stats.AttacksByTime.Any()
                 ? $"🕐 最早攻击: {stats.EarliestAttack:yyyy-MM-dd HH:mm}\n🕐 最新攻击: {stats.LatestAttack:yyyy-MM-dd HH:mm}\n📅 活跃天数: {stats.AttacksByTime.Count} 天\n📈 日均攻击: {(double)stats.TotalAttacks / Math.Max(stats.AttacksByTime.Count, 1):F1} 次"
                 : "暂无攻击记录";
         }
@@ -653,41 +654,41 @@ namespace NetSecurityScanner.Views
         private StackPanel CreateStatRow(string label, int count, int total, string colorHex)
         {
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
-            
-            var colorIndicator = new Border 
-            { 
-                Width = 4, 
-                Height = 18, 
+
+            var colorIndicator = new Border
+            {
+                Width = 4,
+                Height = 18,
                 CornerRadius = new CornerRadius(2),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colorHex)),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 6, 0)
             };
             panel.Children.Add(colorIndicator);
-            
-            panel.Children.Add(new TextBlock 
-            { 
-                Text = label, 
+
+            panel.Children.Add(new TextBlock
+            {
+                Text = label,
                 Width = 90,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 11,
                 Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34495E"))
             });
-            
-            var progressBar = new ProgressBar 
-            { 
-                Width = 120, 
-                Height = 14, 
+
+            var progressBar = new ProgressBar
+            {
+                Width = 120,
+                Height = 14,
                 Maximum = Math.Max(total, 1),
                 Value = count,
                 Margin = new Thickness(5, 0, 5, 0),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#ECF0F1"))
             };
             panel.Children.Add(progressBar);
-            
-            panel.Children.Add(new TextBlock 
-            { 
+
+            panel.Children.Add(new TextBlock
+            {
                 Text = $"{count}",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
@@ -696,14 +697,14 @@ namespace NetSecurityScanner.Views
                 Width = 30
             });
 
-            panel.Children.Add(new TextBlock 
-            { 
+            panel.Children.Add(new TextBlock
+            {
                 Text = $"{(total > 0 ? (double)count / total * 100 : 0):F1}%",
                 FontSize = 10,
                 Foreground = Brushes.Gray,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            
+
             return panel;
         }
 
@@ -777,8 +778,8 @@ namespace NetSecurityScanner.Views
                 _ => "#95A5A6"
             };
 
-            var headerBorder = new Border 
-            { 
+            var headerBorder = new Border
+            {
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(riskColor)),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(20, 15, 20, 15)
@@ -786,7 +787,7 @@ namespace NetSecurityScanner.Views
             var headerPanel = new StackPanel();
             headerPanel.Children.Add(new TextBlock { Text = "⚠️ ", FontSize = 24 });
             headerPanel.Children.Add(new TextBlock { Text = $"{entry.AttackType} - 风险等级: {entry.RiskLevel}", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
-            
+
             var headerInnerPanel = new StackPanel { Orientation = Orientation.Horizontal };
             headerInnerPanel.Children.Add(headerPanel);
             headerBorder.Child = headerInnerPanel;
@@ -805,11 +806,11 @@ namespace NetSecurityScanner.Views
 
             void AddSectionHeader(string title)
             {
-                detailsPanel.Children.Add(new TextBlock 
-                { 
-                    Text = title, 
-                    FontWeight = FontWeights.Bold, 
-                    FontSize = 13, 
+                detailsPanel.Children.Add(new TextBlock
+                {
+                    Text = title,
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 13,
                     Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2C3E50")),
                     Margin = new Thickness(0, 15, 0, 8),
                     Padding = new Thickness(5, 3, 0, 3),
@@ -834,8 +835,8 @@ namespace NetSecurityScanner.Views
             AddDetailRow("攻击频率", GetAttackFrequency(entry.SourceIP), "📈");
             AddDetailRow("建议操作", GetRecommendation(entry.AttackType), "💡", "#2980B9");
 
-            var detailBorder = new Border 
-            { 
+            var detailBorder = new Border
+            {
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8F9FA")),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(15),
@@ -846,11 +847,11 @@ namespace NetSecurityScanner.Views
             Grid.SetRow(detailBorder, 1);
             grid.Children.Add(detailBorder);
 
-            var closeBtn = new Button 
-            { 
-                Content = "关闭", 
-                Width = 100, 
-                Height = 32, 
+            var closeBtn = new Button
+            {
+                Content = "关闭",
+                Width = 100,
+                Height = 32,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 15, 0, 0),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3498DB")),
@@ -903,14 +904,14 @@ namespace NetSecurityScanner.Views
             {
                 var sb = new StringBuilder();
                 sb.AppendLine("时间,来源IP,目标IP,攻击类型,风险等级,请求URL,状态码,请求方法,详情");
-                
+
                 foreach (var entry in _filteredEntries)
                 {
-                    sb.AppendLine($"\"{entry.Timestamp:yyyy-MM-dd HH:mm:ss}\",\"{entry.SourceIP}\",\"{entry.TargetIP}\",\"{entry.AttackType}\",\"{entry.RiskLevel}\",\"{entry.RequestURL}\",\"{entry.StatusCode}\",\"{entry.RequestMethod}\",\"{entry.Details}\"");
+                    sb.AppendLine($"{CsvEscaper.Escape(entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss"))},{CsvEscaper.Escape(entry.SourceIP)},{CsvEscaper.Escape(entry.TargetIP)},{CsvEscaper.Escape(entry.AttackType)},{CsvEscaper.Escape(entry.RiskLevel)},{CsvEscaper.Escape(entry.RequestURL)},{CsvEscaper.Escape(entry.StatusCode.ToString())},{CsvEscaper.Escape(entry.RequestMethod)},{CsvEscaper.Escape(entry.Details)}");
                 }
-                
+
                 File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
-                MessageBox.Show($"✅ 已成功导出 { _filteredEntries.Count} 条记录到:\n{dialog.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show($"✅ 已成功导出 {_filteredEntries.Count} 条记录到:\n{dialog.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -934,7 +935,7 @@ namespace NetSecurityScanner.Views
                 sb.AppendLine("</style></head><body>");
                 sb.AppendLine($"<h2>攻击日志报告</h2><p>生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}</p>");
                 sb.AppendLine("<table><tr><th>时间</th><th>来源IP</th><th>目标IP</th><th>攻击类型</th><th>风险等级</th><th>请求URL</th><th>状态码</th></tr>");
-                
+
                 foreach (var entry in _filteredEntries)
                 {
                     var riskStyle = entry.RiskLevel switch
@@ -946,11 +947,11 @@ namespace NetSecurityScanner.Views
                     };
                     sb.AppendLine($"<tr><td>{entry.Timestamp:yyyy-MM-dd HH:mm:ss}</td><td>{entry.SourceIP}</td><td>{entry.TargetIP}</td><td>{entry.AttackType}</td><td style=\"{riskStyle}\">{entry.RiskLevel}</td><td>{entry.RequestURL}</td><td>{entry.StatusCode}</td></tr>");
                 }
-                
+
                 sb.AppendLine("</table></body></html>");
-                
+
                 File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
-                MessageBox.Show($"✅ 已成功导出 { _filteredEntries.Count} 条记录到:\n{dialog.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show($"✅ 已成功导出 {_filteredEntries.Count} 条记录到:\n{dialog.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -1001,20 +1002,20 @@ namespace NetSecurityScanner.Views
                 if (printDialog.ShowDialog() == true)
                 {
                     var printPanel = new StackPanel { Margin = new Thickness(30) };
-                    
-                    printPanel.Children.Add(new TextBlock 
-                    { 
-                        Text = "攻击日志查询报告", 
-                        FontSize = 22, 
-                        FontWeight = FontWeights.Bold, 
+
+                    printPanel.Children.Add(new TextBlock
+                    {
+                        Text = "攻击日志查询报告",
+                        FontSize = 22,
+                        FontWeight = FontWeights.Bold,
                         Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2C3E50")),
                         Margin = new Thickness(0, 0, 0, 10)
                     });
-                    
-                    printPanel.Children.Add(new TextBlock 
-                    { 
-                        Text = $"生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss} | 共 {_filteredEntries.Count} 条记录", 
-                        FontSize = 12, 
+
+                    printPanel.Children.Add(new TextBlock
+                    {
+                        Text = $"生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss} | 共 {_filteredEntries.Count} 条记录",
+                        FontSize = 12,
                         Foreground = Brushes.Gray,
                         Margin = new Thickness(0, 0, 0, 20)
                     });
@@ -1043,9 +1044,9 @@ namespace NetSecurityScanner.Views
                     foreach (var entry in _filteredEntries.Take(50))
                     {
                         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                        
-                        var values = new[] 
-                        { 
+
+                        var values = new[]
+                        {
                             entry.Timestamp.ToString("MM-dd HH:mm"),
                             entry.SourceIP,
                             entry.TargetIP,
@@ -1067,10 +1068,10 @@ namespace NetSecurityScanner.Views
 
                     if (_filteredEntries.Count > 50)
                     {
-                        printPanel.Children.Add(new TextBlock 
-                        { 
-                            Text = $"... 仅显示前 50 条记录（共 {_filteredEntries.Count} 条）", 
-                            FontSize = 11, 
+                        printPanel.Children.Add(new TextBlock
+                        {
+                            Text = $"... 仅显示前 50 条记录（共 {_filteredEntries.Count} 条）",
+                            FontSize = 11,
                             FontStyle = FontStyles.Italic,
                             Foreground = Brushes.Gray,
                             Margin = new Thickness(0, 10, 0, 0)

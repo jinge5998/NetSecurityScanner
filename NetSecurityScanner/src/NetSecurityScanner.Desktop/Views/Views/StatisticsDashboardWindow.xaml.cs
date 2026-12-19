@@ -4,6 +4,7 @@ using LiveChartsCore.SkiaSharpView.Painting;
 using LiveChartsCore.SkiaSharpView.VisualElements;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -207,20 +208,20 @@ namespace NetSecurityScanner.Views
                         {
                             if (item is ScanTrendItem trend)
                             {
-                                csv.AppendLine($"{trend.Date},{trend.ScanCount},{trend.PortCount}," +
-                                             $"{trend.VulnerabilityCount},{trend.CriticalCount}," +
-                                             $"{trend.HighCount},{trend.MediumCount},{trend.LowCount}");
+                                csv.AppendLine($"{CsvEscaper.Escape(trend.Date)},{CsvEscaper.Escape(trend.ScanCount.ToString())},{CsvEscaper.Escape(trend.PortCount.ToString())}," +
+                                             $"{CsvEscaper.Escape(trend.VulnerabilityCount.ToString())},{CsvEscaper.Escape(trend.CriticalCount.ToString())}," +
+                                             $"{CsvEscaper.Escape(trend.HighCount.ToString())},{CsvEscaper.Escape(trend.MediumCount.ToString())},{CsvEscaper.Escape(trend.LowCount.ToString())}");
                             }
                         }
                     }
 
                     csv.AppendLine();
                     csv.AppendLine("=== 总体统计 ===");
-                    csv.AppendLine($"总扫描次数,{TotalScansTextBlock?.Text ?? "N/A"}");
-                    csv.AppendLine($"总漏洞数,{TotalVulnsTextBlock?.Text ?? "N/A"}");
-                    csv.AppendLine($"严重/高危,{CriticalVulnsTextBlock?.Text ?? "N/A"}");
-                    csv.AppendLine($"开放端口,{TotalPortsTextBlock?.Text ?? "N/A"}");
-                    csv.AppendLine($"扫描目标,{TotalTargetsTextBlock?.Text ?? "N/A"}");
+                    csv.AppendLine($"总扫描次数,{CsvEscaper.Escape(TotalScansTextBlock?.Text ?? "N/A")}");
+                    csv.AppendLine($"总漏洞数,{CsvEscaper.Escape(TotalVulnsTextBlock?.Text ?? "N/A")}");
+                    csv.AppendLine($"严重/高危,{CsvEscaper.Escape(CriticalVulnsTextBlock?.Text ?? "N/A")}");
+                    csv.AppendLine($"开放端口,{CsvEscaper.Escape(TotalPortsTextBlock?.Text ?? "N/A")}");
+                    csv.AppendLine($"扫描目标,{CsvEscaper.Escape(TotalTargetsTextBlock?.Text ?? "N/A")}");
 
                     System.IO.File.WriteAllText(dialog.FileName, csv.ToString(), System.Text.Encoding.UTF8);
                     MessageBox.Show($"CSV报告已导出到:\n{dialog.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);

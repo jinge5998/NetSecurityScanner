@@ -1327,7 +1327,7 @@ namespace NetSecurityScanner.Views
                     _rustServiceStarted = false;
                     _rustEngineFailedThisScan = false;
                     // 清除上次扫描留下的降级提示，恢复到基于可执行文件的真实状态
-                    Dispatcher.BeginInvoke(new Action(RefreshRustEngineStatus), DispatcherPriority.Background);
+                    _ = Dispatcher.BeginInvoke(new Action(RefreshRustEngineStatus), DispatcherPriority.Background);
                     try
                     {
                         if (_rustClient == null)
@@ -1395,7 +1395,7 @@ namespace NetSecurityScanner.Views
                     // 本目标的漏洞结果（独立保存，避免多目标间互相污染历史记录）
                     var targetVulnResults = new List<VulnerabilityResult>();
 
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
                         StartExpertScanButton.Content = $"⏳ 扫描中: {target} ({completedCount}/{targets.Count})";
                         ExpertScanProgressText.Text = $"扫描中: {target} ({completedCount + 1}/{targets.Count})";
@@ -1502,7 +1502,7 @@ namespace NetSecurityScanner.Views
                         var resultsSnapshot = allResults; // 捕获到本地，便于 lambda 闭包
                         // 用 Application.Current.Dispatcher + Normal 优先级：Background 优先级在
                         // 扫描期间可能被渲染/输入队列长期压制，导致结果迟迟不上屏（实测表格恒为空）。
-                        Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                        _ = Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                         {
                             AppendLog($"  🧪 实时端口结果回调: {resultsSnapshot.Count} 条");
                             try
@@ -1535,7 +1535,7 @@ namespace NetSecurityScanner.Views
                             // 使用 BeginInvoke + AddRange（Reset 通知）批量更新，仅触发一次 CollectionChanged
                             targetVulnResults.AddRange(vulnResults);
                             var vulnSnapshot = vulnResults;
-                            Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                            _ = Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                             {
                                 AppendLog($"  🧪 实时漏洞结果回调: {vulnSnapshot.Count} 条");
                                 try
@@ -1602,7 +1602,7 @@ namespace NetSecurityScanner.Views
                                 weakAdded = weakSnapshot.Count;
                                 // 与端口/漏洞结果一致，使用 Normal 优先级回写：
                                 // Background 优先级在扫描期间会被长期压制，导致插件结果迟迟不显示。
-                                Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                                _ = Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                                 {
                                     try
                                     {
@@ -1886,7 +1886,7 @@ namespace NetSecurityScanner.Views
                 if (config.UdpScan && !cancellationToken.IsCancellationRequested)
                 {
                     AppendLog("  ▶ UDP 端口扫描阶段开始（引擎在整段 UDP 扫描结束前不回传进度，进度条切换为不确定态）");
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
                         ExpertScanProgressBar.IsIndeterminate = true;
                         ExpertScanProgressText.Text = $"UDP 探测中: {target}（该阶段无中间进度）";
@@ -1901,7 +1901,7 @@ namespace NetSecurityScanner.Views
                     }
                     finally
                     {
-                        Dispatcher.BeginInvoke(new Action(() =>
+                        _ = Dispatcher.BeginInvoke(new Action(() =>
                         {
                             ExpertScanProgressBar.IsIndeterminate = false;
                         }), DispatcherPriority.Background);
@@ -4372,12 +4372,12 @@ namespace NetSecurityScanner.Views
             // 端口结果
             foreach (var p in _allPortScanResults)
             {
-                sb.AppendLine($"{p.TargetIp},端口扫描,{p.PortNumber},{p.Status},{EscapeCsv(p.Service)},{EscapeCsv(p.ServiceVersion)},,,");
+                sb.AppendLine($"{EscapeCsv(p.TargetIp)},端口扫描,{p.PortNumber},{EscapeCsv(p.Status)},{EscapeCsv(p.Service)},{EscapeCsv(p.ServiceVersion)},,,");
             }
             // 漏洞结果
             foreach (var v in _allVulnResults)
             {
-                sb.AppendLine($"{v.Target},漏洞扫描,{v.Port},,{EscapeCsv(v.Service)},,{v.RiskLevel},{EscapeCsv(v.CveId)},{EscapeCsv(v.Description)}");
+                sb.AppendLine($"{EscapeCsv(v.Target)},漏洞扫描,{v.Port},,{EscapeCsv(v.Service)},,{EscapeCsv(v.RiskLevel)},{EscapeCsv(v.CveId)},{EscapeCsv(v.Description)}");
             }
 
             File.WriteAllText(dialog.FileName, sb.ToString(), new System.Text.UTF8Encoding(true));
@@ -5311,7 +5311,11 @@ namespace NetSecurityScanner.Views
                 List<VulnerabilityResult> sorted;
                 lock (_resultsLock)
                 {
-                    sorted = _allVulnResults.OrderBy(v => riskOrder.ContainsKey(v.RiskLevel) ? riskOrder[v.RiskLevel] : 5).ToList();
+                    // 第三轮：同等风险等级下，CISA KEV 命中项稳定排序前置（ThenByDescending）
+                    sorted = _allVulnResults
+                        .OrderBy(v => riskOrder.ContainsKey(v.RiskLevel) ? riskOrder[v.RiskLevel] : 5)
+                        .ThenByDescending(v => v.IsKnownExploited)
+                        .ToList();
                     _allVulnResults.Clear();
                     _allVulnResults.AddRange(sorted);
                 }
@@ -7813,7 +7817,7 @@ namespace NetSecurityScanner.Views
                     // 注意：Dispatcher 调度移到 lock 外，避免并发任务在持锁状态下同步阻塞等待 UI 线程（死锁风险）
                     if (shouldUpdateProgress)
                     {
-                        Dispatcher.BeginInvoke(new Action(() =>
+                        _ = Dispatcher.BeginInvoke(new Action(() =>
                             DirScanStatusTextBlock.Text = $"状态：扫描中 {localCount}/{total}..."));
                     }
                     try

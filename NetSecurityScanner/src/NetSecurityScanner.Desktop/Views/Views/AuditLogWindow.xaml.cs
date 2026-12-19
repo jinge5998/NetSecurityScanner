@@ -8,6 +8,7 @@ using System.Windows;
 using Microsoft.Win32;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Views
 {
@@ -113,7 +114,13 @@ namespace NetSecurityScanner.Views
                     sb.AppendLine("时间,操作者,动作,目标,结果,详情");
                     foreach (var a in filtered)
                     {
-                        sb.AppendLine($"{a.AtDisplay},{a.Actor},{a.Action},{a.Target},{(a.Success ? "成功" : "失败")},\"{a.Detail.Replace("\"", "\"\"")}\"");
+                        sb.AppendLine(string.Join(",",
+                            CsvEscaper.Escape(a.AtDisplay),
+                            CsvEscaper.Escape(a.Actor),
+                            CsvEscaper.Escape(a.Action),
+                            CsvEscaper.Escape(a.Target),
+                            CsvEscaper.Escape(a.Success ? "成功" : "失败"),
+                            CsvEscaper.Escape(a.Detail)));
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString());
                 }

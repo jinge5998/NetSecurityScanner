@@ -252,12 +252,7 @@ namespace NetSecurityScanner.Services
 
         private static string CsvEscape(string? value)
         {
-            if (string.IsNullOrEmpty(value)) return string.Empty;
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
-            {
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
-            }
-            return value;
+            return CsvEscaper.Escape(value);
         }
 
         /// <summary>

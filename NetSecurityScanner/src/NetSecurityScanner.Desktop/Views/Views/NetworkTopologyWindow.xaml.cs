@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,7 +23,7 @@ namespace NetSecurityScanner.Views
         private readonly NetworkTopologyService _topologyService;
         private List<NetworkDevice> _discoveredDevices;
         private CancellationTokenSource? _cancellationTokenSource;
-        
+
         private Dictionary<string, TopologyNode> _topologyNodes = new();
         private List<TopologyEdge> _topologyEdges = new();
         private TopologyNode? _draggingNode;
@@ -64,8 +65,8 @@ namespace NetSecurityScanner.Views
                 });
 
                 var allDevices = await _topologyService.DiscoverNetworkAsync(
-                    networkRange, 
-                    progress, 
+                    networkRange,
+                    progress,
                     _cancellationTokenSource.Token);
 
                 _discoveredDevices = allDevices;
@@ -73,7 +74,7 @@ namespace NetSecurityScanner.Views
                 UpdateStatistics();
                 BuildAndRenderTopology();
                 UpdateSubnetInfoPanel();
-                
+
                 StatusTextBlock.Text = $"扫描完成，发现 {_discoveredDevices.Count} 个设备";
                 ExportButton.IsEnabled = true;
             }
@@ -129,7 +130,7 @@ namespace NetSecurityScanner.Views
         private void UpdateStatistics()
         {
             var stats = _topologyService.GetNetworkStatistics(_discoveredDevices);
-            
+
             TotalDevicesText.Text = stats.TotalDevices.ToString();
             OnlineDevicesText.Text = stats.OnlineDevices.ToString();
             TotalPortsText.Text = stats.TotalOpenPorts.ToString();
@@ -175,7 +176,8 @@ namespace NetSecurityScanner.Views
                 var headerPanel = new StackPanel { Orientation = Orientation.Horizontal };
                 headerPanel.Children.Add(new Ellipse
                 {
-                    Width = 10, Height = 10,
+                    Width = 10,
+                    Height = 10,
                     Fill = new SolidColorBrush(subnetColors[colorIndex % subnetColors.Length]),
                     Margin = new Thickness(0, 0, 6, 0)
                 });
@@ -1186,7 +1188,7 @@ namespace NetSecurityScanner.Views
             foreach (var device in _discoveredDevices)
             {
                 var ports = string.Join(";", device.OpenPorts);
-                sb.AppendLine($"{device.IPAddress},{device.Hostname},{device.DeviceType},{device.MacAddress},{ports},{device.Subnet},{device.Gateway},{device.DiscoveryTime:yyyy-MM-dd HH:mm:ss}");
+                sb.AppendLine($"{CsvEscaper.Escape(device.IPAddress)},{CsvEscaper.Escape(device.Hostname)},{CsvEscaper.Escape(device.DeviceType.ToString())},{CsvEscaper.Escape(device.MacAddress)},{CsvEscaper.Escape(ports)},{CsvEscaper.Escape(device.Subnet)},{CsvEscaper.Escape(device.Gateway)},{CsvEscaper.Escape(device.DiscoveryTime.ToString("yyyy-MM-dd HH:mm:ss"))}");
             }
 
             await File.WriteAllTextAsync(filePath, sb.ToString());

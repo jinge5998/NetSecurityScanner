@@ -1,4 +1,5 @@
 using NetSecurityScanner.Models;
+using NetSecurityScanner.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -104,15 +105,12 @@ namespace NetSecurityScanner.Core.Services
 
         /// <summary>
         /// CSV 字段转义：包含逗号、双引号、换行时用双引号包裹，内部双引号双写。
+        /// 并防护 CSV 公式注入（CWE-1236）：字段以 = + - @ \t \r 开头时前置单引号中和，
+        /// 防止 Excel/WPS 打开导出文件时将目标可控内容解释为公式执行。
         /// </summary>
         public static string EscapeCsvField(string value)
         {
-            if (string.IsNullOrEmpty(value)) return "";
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
-            {
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
-            }
-            return value;
+            return CsvEscaper.Escape(value);
         }
     }
 }

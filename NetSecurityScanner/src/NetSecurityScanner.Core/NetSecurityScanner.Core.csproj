@@ -47,6 +47,9 @@
     <PackageReference Include="iTextSharp" Version="5.5.13.5" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="6.0.0" />
     <PackageReference Include="System.Management" Version="6.0.2" />
+    <!-- 上游依赖漏洞覆盖（patch 级，不改变 EF Core 主版本）：见测试与审查报告 §3 -->
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
 </Project>

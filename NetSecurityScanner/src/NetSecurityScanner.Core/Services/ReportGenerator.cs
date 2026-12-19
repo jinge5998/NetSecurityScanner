@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using NetSecurityScanner.Models;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Services
 {
@@ -15,11 +16,11 @@ namespace NetSecurityScanner.Services
         Word,
         Pdf
     }
-    
+
     public class ReportGenerator
     {
-        public static string GenerateReport(List<PortScanResult> portScanResults, 
-                                          List<VulnerabilityResult> vulnerabilityResults, 
+        public static string GenerateReport(List<PortScanResult> portScanResults,
+                                          List<VulnerabilityResult> vulnerabilityResults,
                                           List<RiskAssessmentItem> riskAssessmentItems,
                                           string targetIp = "未知",
                                           ReportFormat format = ReportFormat.Txt)
@@ -28,7 +29,7 @@ namespace NetSecurityScanner.Services
             portScanResults ??= new List<PortScanResult>();
             vulnerabilityResults ??= new List<VulnerabilityResult>();
             riskAssessmentItems ??= new List<RiskAssessmentItem>();
-            
+
             switch (format)
             {
                 case ReportFormat.Csv:
@@ -44,9 +45,9 @@ namespace NetSecurityScanner.Services
                     return GenerateTxtReport(portScanResults, vulnerabilityResults, riskAssessmentItems, targetIp);
             }
         }
-        
-        private static string GenerateTxtReport(List<PortScanResult> portScanResults, 
-                                              List<VulnerabilityResult> vulnerabilityResults, 
+
+        private static string GenerateTxtReport(List<PortScanResult> portScanResults,
+                                              List<VulnerabilityResult> vulnerabilityResults,
                                               List<RiskAssessmentItem> riskAssessmentItems,
                                               string targetIp)
         {
@@ -99,28 +100,28 @@ namespace NetSecurityScanner.Services
 
             return report.ToString();
         }
-        
-        private static string GenerateCsvReport(List<PortScanResult> portScanResults, 
-                                              List<VulnerabilityResult> vulnerabilityResults, 
+
+        private static string GenerateCsvReport(List<PortScanResult> portScanResults,
+                                              List<VulnerabilityResult> vulnerabilityResults,
                                               List<RiskAssessmentItem> riskAssessmentItems,
                                               string targetIp)
         {
             var report = new StringBuilder();
-            
+
             // 报告标题和基本信息
             report.AppendLine("网络安全扫描报告");
             report.AppendLine($"生成时间,{DateTime.Now}");
             report.AppendLine();
-            
+
             // 端口扫描结果
             report.AppendLine("端口扫描结果");
             report.AppendLine("端口号,状态,服务");
             foreach (var result in portScanResults)
             {
-                report.AppendLine($"{result.PortNumber},{result.Status},{result.Service}");
+                report.AppendLine($"{result.PortNumber},{EscapeCsvField(result.Status)},{EscapeCsvField(result.Service)}");
             }
             report.AppendLine();
-            
+
             // 漏洞扫描结果
             report.AppendLine("漏洞扫描结果");
             report.AppendLine("目标IP,漏洞名称,风险等级,端口,服务,CVE编号,检测方法,描述,解决方案,参考连接");
@@ -137,11 +138,11 @@ namespace NetSecurityScanner.Services
                 string description = EscapeCsvField(vuln.Description);
                 string solution = EscapeCsvField(vuln.Solution);
                 string references = EscapeCsvField(vuln.References);
-                
+
                 report.AppendLine($"{ip},{name},{riskLevel},{port},{service},{cveId},{detectionMethod},{description},{solution},{references}");
             }
             report.AppendLine();
-            
+
             // 风险评估结果
             report.AppendLine("风险评估结果");
             report.AppendLine("项目,值,状态");
@@ -150,20 +151,20 @@ namespace NetSecurityScanner.Services
                 string itemName = EscapeCsvField(item.Item);
                 string value = EscapeCsvField(item.Value);
                 string status = EscapeCsvField(item.Status);
-                
+
                 report.AppendLine($"{itemName},{value},{status}");
             }
-            
+
             return report.ToString();
         }
-        
-        private static string GenerateHtmlReport(List<PortScanResult> portScanResults, 
-                                              List<VulnerabilityResult> vulnerabilityResults, 
+
+        private static string GenerateHtmlReport(List<PortScanResult> portScanResults,
+                                              List<VulnerabilityResult> vulnerabilityResults,
                                               List<RiskAssessmentItem> riskAssessmentItems,
                                               string targetIp)
         {
             var report = new StringBuilder();
-            
+
             // HTML头部
             report.AppendLine("<!DOCTYPE html>");
             report.AppendLine("<html>");
@@ -371,19 +372,19 @@ namespace NetSecurityScanner.Services
             report.AppendLine("</style>");
             report.AppendLine("</head>");
             report.AppendLine("<body>");
-            
+
             // 报告容器
             report.AppendLine("<div class='container'>");
-            
+
             // 报告标题和基本信息
             report.AppendLine("<div class='header'>");
             report.AppendLine("<h1 style='color: #3498DB;'>网络安全扫描报告</h1>");
             report.AppendLine($"<div class='meta'>生成时间: {DateTime.Now}</div>");
             report.AppendLine("</div>");
-            
+
             // 报告内容
             report.AppendLine("<div class='content'>");
-            
+
             // 执行摘要
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>执行摘要</h2>");
@@ -404,7 +405,7 @@ namespace NetSecurityScanner.Services
             report.AppendLine("</p>");
             report.AppendLine("</div>");
             report.AppendLine("</div>");
-            
+
             // 报告摘要
             report.AppendLine("<div class='summary'>");
             report.AppendLine("<h3>扫描结果摘要</h3>");
@@ -424,7 +425,7 @@ namespace NetSecurityScanner.Services
             report.AppendLine("<td>" + vulnerabilityResults.Count + "</td>");
             report.AppendLine("</tr>");
             report.AppendLine("</table>");
-            
+
             // 漏洞风险分布
             report.AppendLine("<h3>漏洞风险分布</h3>");
             report.AppendLine("<table>");
@@ -442,14 +443,14 @@ namespace NetSecurityScanner.Services
             report.AppendLine("</tr>");
             report.AppendLine("</table>");
             report.AppendLine("</div>");
-            
+
             // 端口扫描结果
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>端口扫描结果</h2>");
-            
+
             // 只显示开放端口
             var openPorts = portScanResults.Where(p => p.Status == "开放" || p.Status == "开放或过滤").OrderBy(p => p.PortNumber).ToList();
-            
+
             if (openPorts.Any())
             {
                 report.AppendLine("<table>");
@@ -458,7 +459,7 @@ namespace NetSecurityScanner.Services
                 {
                     // 修复端口23的显示问题
                     string service = result.PortNumber == 23 ? "Telnet" : result.Service;
-                    
+
                     report.AppendLine("<tr>");
                     report.AppendLine("<td>" + result.PortNumber + "</td>");
                     report.AppendLine("<td>" + result.Status + "</td>");
@@ -475,20 +476,20 @@ namespace NetSecurityScanner.Services
                 report.AppendLine("</div>");
             }
             report.AppendLine("</div>");
-            
+
             // 漏洞扫描结果
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>漏洞扫描结果</h2>");
-            
+
             if (vulnerabilityResults.Any())
             {
                 report.AppendLine("<table>");
                 report.AppendLine("<tr><th>目标IP</th><th>漏洞名称</th><th>风险等级</th><th>端口</th><th>服务</th><th>CVE编号</th><th>检测方法</th><th>描述</th><th>解决方案</th><th>参考连接</th></tr>");
-                
+
                 foreach (var vuln in vulnerabilityResults)
                 {
                     string riskClass = GetRiskLevelClass(vuln.RiskLevel);
-                    
+
                     report.AppendLine("<tr>");
                     // 目标IP
                     report.AppendLine("<td>" + EscapeHtml(targetIp) + "</td>");
@@ -511,9 +512,9 @@ namespace NetSecurityScanner.Services
                 report.AppendLine("<p>未发现漏洞</p>");
                 report.AppendLine("</div>");
             }
-            
+
             report.AppendLine("</div>");
-            
+
             // 风险评估结果
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>风险评估结果</h2>");
@@ -524,7 +525,7 @@ namespace NetSecurityScanner.Services
                 string statusClass = item.Status == "危险" || item.Status == "高风险" ? "risk-high" :
                                     item.Status == "警告" || item.Status == "中风险" ? "risk-medium" :
                                     item.Status == "注意" || item.Status == "低风险" ? "risk-low" : "risk-safe";
-                
+
                 report.AppendLine("<tr>");
                 report.AppendLine("<td>" + EscapeHtml(item.Item) + "</td>");
                 report.AppendLine("<td>" + EscapeHtml(item.Value) + "</td>");
@@ -533,7 +534,7 @@ namespace NetSecurityScanner.Services
             }
             report.AppendLine("</table>");
             report.AppendLine("</div>");
-            
+
             // 威胁情报分析
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>威胁情报分析</h2>");
@@ -546,7 +547,7 @@ namespace NetSecurityScanner.Services
             report.AppendLine("<li>拒绝服务攻击风险</li>");
             report.AppendLine("</ul>");
             report.AppendLine("</div>");
-            
+
             report.AppendLine("<div class='vulnerability-item'>");
             report.AppendLine("<h3>行业威胁趋势</h3>");
             report.AppendLine("<p>当前网络安全威胁呈现以下趋势：</p>");
@@ -558,7 +559,7 @@ namespace NetSecurityScanner.Services
             report.AppendLine("</ul>");
             report.AppendLine("</div>");
             report.AppendLine("</div>");
-            
+
             // 修复优先级建议
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>修复优先级建议</h2>");
@@ -589,12 +590,12 @@ namespace NetSecurityScanner.Services
             report.AppendLine("<td>计划内修复，定期复查</td></tr>");
             report.AppendLine("</table>");
             report.AppendLine("</div>");
-            
+
             // 漏洞修复建议
             report.AppendLine("<h3>关键漏洞修复建议</h3>");
             var criticalVulns = vulnerabilityResults.Where(v => v.RiskLevel == "严重风险" || v.RiskLevel == "严重" || v.RiskLevel == "高风险" || v.RiskLevel == "高")
                                                    .Take(5); // 只显示前5个关键漏洞
-            
+
             if (criticalVulns.Any())
             {
                 report.AppendLine("<ul style='margin-left: 20px;'>");
@@ -612,7 +613,7 @@ namespace NetSecurityScanner.Services
                 report.AppendLine("</ul>");
             }
             report.AppendLine("</div>");
-            
+
             // 合规参考
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>合规参考</h2>");
@@ -644,20 +645,20 @@ namespace NetSecurityScanner.Services
             report.AppendLine("</table>");
             report.AppendLine("</div>");
             report.AppendLine("</div>");
-            
+
             // 结论与建议
             report.AppendLine("<div class='section'>");
             report.AppendLine("<h2>结论与建议</h2>");
             report.AppendLine("<div style='background-color: #d4edda; padding: 20px; border-radius: 6px; border-left: 5px solid #28a745; margin-bottom: 20px;'>");
             report.AppendLine("<h3 style='color: #155724; margin-top: 0;'>总体安全状况</h3>");
-            string overallStatus = vulnerabilityResults.Any(v => v.RiskLevel == "严重风险" || v.RiskLevel == "严重") ? "高风险" : 
+            string overallStatus = vulnerabilityResults.Any(v => v.RiskLevel == "严重风险" || v.RiskLevel == "严重") ? "高风险" :
                                   vulnerabilityResults.Any(v => v.RiskLevel == "高风险" || v.RiskLevel == "高") ? "中风险" : "低风险";
             string statusColor = overallStatus == "高风险" ? "#dc3545" : overallStatus == "中风险" ? "#ffc107" : "#28a745";
-            
+
             report.AppendLine("<p style='font-size: 1.1em;'><strong>总体安全评级：</strong><span style='color: " + statusColor + "; font-weight: bold;'>" + overallStatus + "</span></p>");
             report.AppendLine("<p>本次扫描发现的漏洞需要立即采取措施修复，特别是严重和高风险漏洞。建议按照优先级矩阵制定详细的修复计划，并定期进行复查。</p>");
             report.AppendLine("</div>");
-            
+
             report.AppendLine("<h3>长期安全建议</h3>");
             report.AppendLine("<ul style='margin-left: 20px; line-height: 1.8;'>");
             report.AppendLine("<li>建立定期漏洞扫描机制，建议每周至少进行一次全面扫描</li>");
@@ -670,50 +671,38 @@ namespace NetSecurityScanner.Services
             report.AppendLine("<li>定期备份关键数据，确保数据可恢复性</li>");
             report.AppendLine("</ul>");
             report.AppendLine("</div>");
-            
+
             report.AppendLine("</div>");
-            
+
             // 页脚
             report.AppendLine("<div class='footer'>");
             report.AppendLine("<p>网络安全扫描报告 - 仅供内部使用</p>");
             report.AppendLine("<p>报告生成时间：" + DateTime.Now + "</p>");
             report.AppendLine("<p>报告版本：1.0</p>");
             report.AppendLine("</div>");
-            
+
             // 结束容器
             report.AppendLine("</div>");
-            
+
             // HTML尾部
             report.AppendLine("</body>");
             report.AppendLine("</html>");
-            
+
             return report.ToString();
         }
-        
-        // CSV字段转义辅助方法
+
+        // CSV字段转义辅助方法：委托统一共享实现 CsvEscaper，规则见 Utils/CsvEscaper.cs
         private static string EscapeCsvField(string field)
         {
-            if (string.IsNullOrEmpty(field))
-                return "";
-            
-            // 如果字段包含逗号、引号或换行符，需要用引号包围
-            if (field.Contains(",") || field.Contains("\"") || field.Contains("\n") || field.Contains("\r"))
-            {
-                // 将引号替换为双引号
-                field = field.Replace("\"", "\"\"");
-                // 用引号包围字段
-                field = $"\"{field}\"";
-            }
-            
-            return field;
+            return CsvEscaper.Escape(field);
         }
-        
+
         // HTML转义辅助方法
         private static string EscapeHtml(string text)
         {
             if (string.IsNullOrEmpty(text))
                 return "";
-            
+
             return text.Replace("&", "&amp;")
                        .Replace("<", "&lt;")
                        .Replace(">", "&gt;")
@@ -723,15 +712,15 @@ namespace NetSecurityScanner.Services
                        .Replace("\r", "")
                        .Replace("\t", "&nbsp;&nbsp;&nbsp;&nbsp;");
         }
-        
+
         // 获取风险等级优先级（用于排序）
         private static int GetRiskLevelPriority(string riskLevel)
         {
             if (string.IsNullOrEmpty(riskLevel))
                 return 0;
-            
+
             riskLevel = riskLevel.Trim();
-            
+
             return riskLevel switch
             {
                 "严重风险" => 4,
@@ -745,15 +734,15 @@ namespace NetSecurityScanner.Services
                 _ => 0
             };
         }
-        
+
         // 获取风险等级对应的CSS类
         private static string GetRiskLevelClass(string riskLevel)
         {
             if (string.IsNullOrEmpty(riskLevel))
                 return "risk-low";
-            
+
             riskLevel = riskLevel.Trim();
-            
+
             return riskLevel switch
             {
                 "严重风险" => "risk-severe",
@@ -767,24 +756,24 @@ namespace NetSecurityScanner.Services
                 _ => "risk-low"
             };
         }
-        
+
         /// <summary>
         /// 生成WORD格式报告
         /// </summary>
-        private static string GenerateWordReport(List<PortScanResult> portScanResults, 
-                                               List<VulnerabilityResult> vulnerabilityResults, 
+        private static string GenerateWordReport(List<PortScanResult> portScanResults,
+                                               List<VulnerabilityResult> vulnerabilityResults,
                                                List<RiskAssessmentItem> riskAssessmentItems,
                                                string targetIp)
         {
             // 生成HTML格式的报告，保存为.docx文件
             return GenerateHtmlReport(portScanResults, vulnerabilityResults, riskAssessmentItems, targetIp);
         }
-        
+
         /// <summary>
         /// 生成PDF格式报告
         /// </summary>
-        private static string GeneratePdfReport(List<PortScanResult> portScanResults, 
-                                              List<VulnerabilityResult> vulnerabilityResults, 
+        private static string GeneratePdfReport(List<PortScanResult> portScanResults,
+                                              List<VulnerabilityResult> vulnerabilityResults,
                                               List<RiskAssessmentItem> riskAssessmentItems,
                                               string targetIp)
         {

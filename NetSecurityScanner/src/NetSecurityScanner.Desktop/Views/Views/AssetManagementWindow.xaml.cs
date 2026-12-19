@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using NetSecurityScanner.Models;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -673,7 +674,7 @@ namespace NetSecurityScanner.Views
                     sb.AppendLine("名称,IP地址,MAC地址,类型,部门,负责人,状态,描述");
                     foreach (var a in assets)
                     {
-                        sb.AppendLine($"{a.Name},{a.IPAddress},{a.MacAddress},{a.AssetType},{a.Department},{a.Owner},{a.Status},{a.Description}");
+                        sb.AppendLine($"{CsvEscaper.Escape(a.Name)},{CsvEscaper.Escape(a.IPAddress)},{CsvEscaper.Escape(a.MacAddress)},{CsvEscaper.Escape(a.AssetType)},{CsvEscaper.Escape(a.Department)},{CsvEscaper.Escape(a.Owner)},{CsvEscaper.Escape(a.Status.ToString())},{CsvEscaper.Escape(a.Description)}");
                     }
                     await File.WriteAllTextAsync(dialog.FileName, sb.ToString());
                 }

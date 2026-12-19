@@ -18,6 +18,7 @@ using Microsoft.Win32;
 using NetSecurityScanner.Core.Models;
 using NetSecurityScanner.Core.Services;
 using NetSecurityScanner.Services;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Views
 {
@@ -514,7 +515,7 @@ namespace NetSecurityScanner.Views
             foreach (var h in b.Ordered())
             {
                 var r = h.Result;
-                string Esc(string? s) => s == null ? "" : "\"" + s.Replace("\"", "\"\"") + "\"";
+                string Esc(string? s) => CsvEscaper.Escape(s);
                 sb.AppendLine(string.Join(",",
                     Esc(h.IpAddress),
                     h.IsReachable ? "是" : "否",

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using NetSecurityScanner.Utils;
 
 namespace NetSecurityScanner.Core.Services
 {
@@ -47,13 +48,13 @@ namespace NetSecurityScanner.Core.Services
             if ((vulnResults?.Any() ?? false) && options.IncludeVulnerabilities)
             {
                 sb.AppendLine();
-                sb.AppendLine("类型,目标,端口,漏洞名称,CVE编号,风险等级,服务,描述");
+                sb.AppendLine("类型,目标,端口,漏洞名称,CVE编号,风险等级,服务,描述,KEV已利用");
                 foreach (var v in vulnResults)
                 {
                     sb.AppendLine(
                         $"漏洞扫描,{EscapeCsvField(v.Target)},{v.Port ?? 0},{EscapeCsvField(v.Name)}," +
                         $"{EscapeCsvField(v.CveId)},{EscapeCsvField(v.RiskLevel)},{EscapeCsvField(v.Service)}," +
-                        $"{EscapeCsvField(v.Description)}");
+                        $"{EscapeCsvField(v.Description)},{v.IsKnownExploited}");
                 }
             }
 
@@ -117,12 +118,7 @@ namespace NetSecurityScanner.Core.Services
 
         private static string EscapeCsvField(string value)
         {
-            if (string.IsNullOrEmpty(value)) return "";
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
-            {
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
-            }
-            return value;
+            return CsvEscaper.Escape(value);
         }
     }
 
